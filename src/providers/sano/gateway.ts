@@ -50,16 +50,16 @@ import {
 } from '../types'
 
 export const SANO_API = '/api/video'
-export const SANO_LABEL = 'SANO'
-export const SANO_LOGIN_TEXT = 'Cần đăng nhập SANO — đăng nhập lại trong app SANO rồi thử lại.'
+export const SANO_LABEL = 'SanoVids'
+export const SANO_LOGIN_TEXT = 'Cần đăng nhập SanoVids — đăng nhập lại trên web SanoVids rồi thử lại.'
 /** SANO_LOGIN_TEXT for a take that already waits in the queue: it goes on by itself (store/runs parkedReason). */
-export const SANO_LOGIN_WAIT = 'Chờ đăng nhập SANO — đăng nhập lại trong app SANO, take tự chạy tiếp.'
-export const SANO_UNAVAILABLE = 'Nhà cung cấp SANO chỉ dùng được khi mở SanoVids bên trong app SANO.'
-export const SANO_OTHER_ACCOUNT = 'Take này thuộc tài khoản SANO khác — đăng nhập lại tài khoản đó trong app SANO để SanoVids theo dõi tiếp.'
+export const SANO_LOGIN_WAIT = 'Chờ đăng nhập SanoVids — đăng nhập lại trên web SanoVids, take tự chạy tiếp.'
+export const SANO_UNAVAILABLE = 'Máy chủ SanoVids chỉ dùng được khi mở SanoVids bên trên web SanoVids.'
+export const SANO_OTHER_ACCOUNT = 'Take này thuộc tài khoản SanoVids khác — đăng nhập lại tài khoản đó trên web SanoVids để SanoVids theo dõi tiếp.'
 /** SANO_OTHER_ACCOUNT for takes that wait in the queue (store/runs parkedReason). */
-export const SANO_OTHER_ACCOUNT_WAIT = 'Chờ tài khoản SANO khác — đăng nhập lại trong app SANO bằng tài khoản đã gửi take, take tự chạy tiếp.'
+export const SANO_OTHER_ACCOUNT_WAIT = 'Chờ tài khoản SanoVids khác — đăng nhập lại trên web SanoVids bằng tài khoản đã gửi take, take tự chạy tiếp.'
 /** A take queued while SANO ran its simulator (JobRequest.expectSimulated) when SANO no longer runs it: no job made. */
-export const SANO_NOW_LIVE = 'Take này vào hàng đợi khi máy chủ SANO còn chạy giả lập (không phát sinh phí), nay SANO không còn báo giả lập — SANO không tạo job, không tính phí. Chạy lại cảnh để xem chi phí rồi gửi.'
+export const SANO_NOW_LIVE = 'Take này vào hàng đợi khi máy chủ SanoVids còn chạy giả lập (không phát sinh phí), nay máy chủ không còn báo giả lập — máy chủ không tạo job, không tính phí. Chạy lại cảnh để xem chi phí rồi gửi.'
 /** How often the host's token is read besides each request (SANO signs in / switches account without telling). */
 export const TOKEN_RECHECK_MS = 3_000
 /** Cap on a job's reference images, measured on what is sent (the base64 text of every ref). */
@@ -144,7 +144,7 @@ export function parseCapabilities(body: unknown): Map<string, SanoModel> {
 /** What SANO refuses in `s` (and in `refs`, the pictures the job sends, when known), in the submit's order. */
 export function sanoIssues(models: Map<string, SanoModel>, s: Pick<VideoSettings, 'model' | 'duration' | 'resolution' | 'ratio'>, refs?: number): SettingsIssue[] {
   const m = models.get(s.model)
-  if (!m) return [{ field: 'model', reason: `Máy chủ SANO chưa mở model ${MODELS[s.model as ModelId]?.name ?? s.model}.` }]
+  if (!m) return [{ field: 'model', reason: `Máy chủ SanoVids chưa mở model ${MODELS[s.model as ModelId]?.name ?? s.model}.` }]
   const out: SettingsIssue[] = []
   if (!m.durations.includes(s.duration)) out.push({ field: 'duration', reason: `${m.label} trên SANO không chạy ${s.duration} giây (có: ${m.durations.join(', ')}).` })
   if (!m.resolutions.includes(s.resolution)) out.push({ field: 'resolution', reason: `${m.label} trên SANO không chạy ${s.resolution} (có: ${m.resolutions.join(', ')}).` })
@@ -206,7 +206,7 @@ export function tokenAccount(token: string): string | undefined {
 
 /** No answer to a POST /jobs that may have arrived: the job may exist (the same key resent finds it). */
 function uncertainError(why: string): ProviderError {
-  return Object.assign(new ProviderError('network', `Không rõ máy chủ SANO đã nhận job chưa (${why}). Bấm “Chạy lại”: SANO nhận ra take này, không tạo thêm job.`), {
+  return Object.assign(new ProviderError('network', `Không rõ máy chủ SanoVids đã nhận job chưa (${why}). Bấm “Chạy lại”: máy chủ nhận ra take này, không tạo thêm job.`), {
     uncertain: true,
   })
 }
@@ -305,8 +305,8 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
     const timeout = new AbortController()
     const cut = () =>
       ms === DOWNLOAD_MS
-        ? new ProviderError('too-slow', 'Tải video từ máy chủ SANO quá 60 phút nên SanoVids dừng lại — lấy trực tiếp trong app SANO.')
-        : new Error(`Máy chủ SANO không trả lời sau ${ms / 60_000} phút`)
+        ? new ProviderError('too-slow', 'Tải video từ máy chủ SanoVids quá 60 phút nên SanoVids dừng lại — lấy trực tiếp trên web SanoVids.')
+        : new Error(`Máy chủ SanoVids không trả lời sau ${ms / 60_000} phút`)
     const timer = setTimeout(() => timeout.abort(cut()), ms)
     ;(timer as { unref?: () => void }).unref?.()
     const signal = init.signal ? AbortSignal.any([init.signal, timeout.signal]) : timeout.signal
@@ -347,9 +347,9 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
     reading ??= (async () => {
       try {
         const res = await call('/capabilities')
-        if (!res.ok) throw new ProviderError('server', `Không đọc được danh sách model của máy chủ SANO (${await serverText(res)}).`)
+        if (!res.ok) throw new ProviderError('server', `Không đọc được danh sách model của máy chủ SanoVids (${await serverText(res)}).`)
         const body = await bodyOf(res, true)
-        if (!Array.isArray(body?.models)) throw new ProviderError('server', 'Máy chủ SANO trả về danh sách model không đọc được.')
+        if (!Array.isArray(body?.models)) throw new ProviderError('server', 'Máy chủ SanoVids trả về danh sách model không đọc được.')
         const models = parseCapabilities(body)
         mode = modeOf(body)
         const at = now()
@@ -374,14 +374,14 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
   /** Recovery needs the old key and account only; current upload data and model limits cannot disprove an old job. */
   async function recover(req: JobRequest, want = wanted()) {
     if (!deps.available()) throw new ProviderError('deferred', SANO_UNAVAILABLE)
-    const later = (why: string) => new ProviderError('deferred', `Chưa hỏi được máy chủ SANO về take này (${why}) — SanoVids hỏi lại sau.`)
+    const later = (why: string) => new ProviderError('deferred', `Chưa hỏi được máy chủ SanoVids về take này (${why}) — SanoVids hỏi lại sau.`)
     try {
       const res = await call(`/jobs?idempotencyKey=${encodeURIComponent(req.key)}`, {}, undefined, want)
       if (res.status === 404) return null
       if (res.status >= 500) throw later(await serverText(res))
-      if (!res.ok) throw new ProviderError('server', `Không hỏi được máy chủ SANO về take này (${await serverText(res)}).`)
+      if (!res.ok) throw new ProviderError('server', `Không hỏi được máy chủ SanoVids về take này (${await serverText(res)}).`)
       const b = await bodyOf(res, true)
-      if (typeof b?.id !== 'string' || !b.id) throw new ProviderError('server', 'Máy chủ SANO trả về job không có mã.')
+      if (typeof b?.id !== 'string' || !b.id) throw new ProviderError('server', 'Máy chủ SanoVids trả về job không có mã.')
       sent.add(req.key)
       const state = STATES[String(b.status)]
       if (state) states.set(b.id, state)
@@ -489,10 +489,10 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
           throw new ProviderError('refused', SANO_NOW_LIVE)
         }
       }
-      if (res.status === 413) throw new ProviderError('too-large', 'Máy chủ SANO từ chối vì yêu cầu quá lớn — dùng ảnh nhỏ hơn hoặc bớt ảnh.')
+      if (res.status === 413) throw new ProviderError('too-large', 'Máy chủ SanoVids từ chối vì yêu cầu quá lớn — dùng ảnh nhỏ hơn hoặc bớt ảnh.')
       // 5xx: the server may have created the job before failing
       if (res.status >= 500) throw uncertainError(await serverText(res))
-      throw new ProviderError('refused', `Máy chủ SANO từ chối tạo video: ${await serverText(res)}.`)
+      throw new ProviderError('refused', `Máy chủ SanoVids từ chối tạo video: ${await serverText(res)}.`)
     },
 
     recover,
@@ -528,14 +528,14 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
         remoteIds.map(async (id): Promise<RemoteStatus | null> => {
           try {
             const res = await call(jobPath(id), {}, undefined, want)
-            if (res.status === 404) return { remoteId: id, state: 'failed', error: 'Máy chủ SANO không còn job này.' }
-            if (!res.ok) throw new ProviderError('server', `Máy chủ SANO trả lỗi khi hỏi trạng thái job (${await serverText(res)}).`)
+            if (res.status === 404) return { remoteId: id, state: 'failed', error: 'Máy chủ SanoVids không còn job này.' }
+            if (!res.ok) throw new ProviderError('server', `Máy chủ SanoVids trả lỗi khi hỏi trạng thái job (${await serverText(res)}).`)
             const b = await bodyOf(res)
             const state = STATES[String(b?.status)]
             if (!state) return null // 'unknown' (or a status this build does not know): no news, asked again next time
             states.set(id, state)
             const progress = typeof b?.progress === 'number' ? { progress: b.progress } : {}
-            const error = state === 'failed' ? { error: typeof b?.error === 'string' && b.error.trim() ? b.error.trim() : 'Máy chủ SANO báo job lỗi.' } : {}
+            const error = state === 'failed' ? { error: typeof b?.error === 'string' && b.error.trim() ? b.error.trim() : 'Máy chủ SanoVids báo job lỗi.' } : {}
             return { remoteId: id, state, ...progress, ...error }
           } catch (e) {
             if ((e as ProviderError).code === 'deferred') return null // no usable token / another account: no news, no back-off
@@ -553,7 +553,7 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
     async fetchResult(remoteId, opts = {}) {
       if (!deps.available()) throw new ProviderError('deferred', SANO_UNAVAILABLE) // not a failed download (see recover)
       // the engine starts one per finished job of a poll (up to 10): whole videos in memory at once could crash the tab
-      if (downloading >= MAX_DOWNLOADS) throw new ProviderError('deferred', 'Đang tải video khác từ máy chủ SANO — SanoVids tải video này sau.')
+      if (downloading >= MAX_DOWNLOADS) throw new ProviderError('deferred', 'Đang tải video khác từ máy chủ SanoVids — SanoVids tải video này sau.')
       downloading++
       let handedOff = false
       let released = false
@@ -564,11 +564,11 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
       }
       try {
         const res = await call(`${jobPath(remoteId)}/result`, opts.signal ? { signal: opts.signal } : {}, undefined, wanted(), DOWNLOAD_MS)
-        if (!res.ok) throw new ProviderError('download', `Không tải được video từ máy chủ SANO (${await serverText(res)}).`)
-        const tooLarge = () => new ProviderError('too-large', 'Video lớn hơn 1 GB — SanoVids không tải được, lấy trực tiếp trong app SANO.')
+        if (!res.ok) throw new ProviderError('download', `Không tải được video từ máy chủ SanoVids (${await serverText(res)}).`)
+        const tooLarge = () => new ProviderError('too-large', 'Video lớn hơn 1 GB — SanoVids không tải được, lấy trực tiếp trên web SanoVids.')
         const total = Number(res.headers.get('Content-Length')) || null
         if (total !== null && total > MAX_RESULT_BYTES) throw tooLarge()
-        if (!res.body) throw new ProviderError('download', 'Máy chủ SANO trả về video rỗng.')
+        if (!res.body) throw new ProviderError('download', 'Máy chủ SanoVids trả về video rỗng.')
         const reader = res.body.getReader()
         const chunks: Uint8Array[] = []
         let received = 0
@@ -589,7 +589,7 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
           }
         }
         // a 200 with no bytes (Content-Length: 0, an empty stream) is a failed download, retried — never an empty video
-        if (!received) throw new ProviderError('download', 'Máy chủ SANO trả về video rỗng.')
+        if (!received) throw new ProviderError('download', 'Máy chủ SanoVids trả về video rỗng.')
         opts.onProgress?.({ received, total })
         const video = new Blob(chunks as BlobPart[], { type: res.headers.get('Content-Type') || 'video/mp4' })
         handedOff = true

@@ -21,7 +21,7 @@ export const takeCreditKind = (t: Pick<Take, 'provider'>): CreditKind => creditK
 export function takeCostLabel(t: Pick<Take, 'provider' | 'cost'> & Partial<Pick<Take, 'imported' | 'foreignProvider'>>): string {
   const kind = takeCreditKind(t)
   const amount = formatCredits(takeCostKnown(t), kind)
-  const site = providerOf(t) === 'sano-gateway' ? 'SANO' : 'canvasapp'
+  const site = providerOf(t) === 'sano-gateway' ? 'SanoVids' : 'canvasapp'
   const said = kind === 'canvasapp' && amount !== '—' ? `${amount} ${site}` : amount
   return said !== '—' && takeCostInferred(t) ? `≈ ${said}` : said
 }
@@ -56,17 +56,17 @@ export const GATEWAY_WORDS: Record<'canvasapp' | 'dev', GatewayWords> = {
 
 /** A take sent through the SANO app's gateway: SANO accepts and bills the job, never canvasapp. */
 export const SANO_WORDS: GatewayWords = {
-  credit: 'credit SANO',
-  site: 'máy chủ SANO',
-  check: 'kiểm tra trong app SANO',
+  credit: 'credit SanoVids',
+  site: 'máy chủ SanoVids',
+  check: 'kiểm tra trên web SanoVids',
   approx: true,
-  paidNote: ' · chi phí do SANO quản lý',
-  siteName: 'SANO',
+  paidNote: ' · chi phí do máy chủ quản lý',
+  siteName: 'SanoVids',
 }
 
 /** What SANO said it runs (sanoGatewayProvider().mode()), in the notes on new SANO takes: real costs only when 'live'. */
 export const sanoModeNote = (mode: SanoMode | null): string =>
-  mode === 'live' ? 'video thật, chi phí do SANO quản lý' : mode === 'simulator' ? 'giả lập — clip mẫu, không phát sinh phí' : 'SANO chưa báo chạy thật hay giả lập'
+  mode === 'live' ? 'video thật, chi phí do máy chủ quản lý' : mode === 'simulator' ? 'giả lập — clip mẫu, không phát sinh phí' : 'Máy chủ chưa báo chạy thật hay giả lập'
 
 export interface TakeCostLine {
   kind: CreditKind
@@ -123,7 +123,7 @@ export function takeCostLine(t: CostTake): TakeCostLine {
   // SANO returns a job id, not a fee receipt. `charged` is the old local demo-wallet flag, and `cost` is
   // a canvasapp-table estimate: neither proves a SANO charge (or a refund) for an unmarked job.
   if (providerOf(t) === 'sano-gateway' && (t.remoteId || t.status === 'completed')) {
-    return { kind, amount: '—', note: why('chi phí chưa được SANO xác nhận — kiểm tra trong app SANO'), struck: false }
+    return { kind, amount: '—', note: why('chi phí chưa được máy chủ xác nhận — kiểm tra trên web SanoVids'), struck: false }
   }
   if (t.remoteId) {
     return {
@@ -208,7 +208,7 @@ export interface CancelFacts {
 export function cancelQuestion(f: CancelFacts): string | null {
   if (!f.videoReady || f.status !== 'processing' || f.provider === 'mock') return null
   if (f.provider === 'sano-gateway') {
-    return `${f.label}: video đã tạo xong trên máy chủ SANO — SanoVids chưa tải về xong.\nHuỷ sẽ bỏ video này trong SanoVids (vẫn lấy được trong app SANO); chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.\nVẫn huỷ?`
+    return `${f.label}: video đã tạo xong trên máy chủ SanoVids — SanoVids chưa tải về xong.\nHuỷ sẽ bỏ video này trong SanoVids (vẫn lấy được trên web SanoVids); chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.\nVẫn huỷ?`
   }
   return f.provider === 'dev'
     ? `${f.label}: video đã tạo xong trên canvasapp giả lập và đã trừ credit dev — SanoVids chưa tải về xong.\nHuỷ sẽ bỏ video này trong SanoVids (job vẫn còn trong Bảng phát triển); chạy lại cảnh sẽ trừ credit dev lần nữa.\nVẫn huỷ?`
@@ -227,7 +227,7 @@ export function cancelToastText(f: CancelFacts): { text: string; warning: boolea
         f.provider === 'dev'
           ? `Đã huỷ ${f.label} trong SanoVids — video đã tạo xong (đã trừ credit dev) không được tải về; job vẫn còn trong Bảng phát triển.`
           : f.provider === 'sano-gateway'
-            ? `Đã huỷ ${f.label} trong SanoVids — video đã tạo xong không được tải về; vẫn lấy được trong app SANO.`
+            ? `Đã huỷ ${f.label} trong SanoVids — video đã tạo xong không được tải về; vẫn lấy được trên web SanoVids.`
             : `Đã huỷ ${f.label} trong SanoVids — video đã tạo xong (đã trừ credit) không được tải về; vẫn tải được trên canvasapp.io.vn.`,
       warning: true,
     }
@@ -235,7 +235,7 @@ export function cancelToastText(f: CancelFacts): { text: string; warning: boolea
   if (f.sentAway && f.imported) return { text: `Đã ngừng theo dõi ${f.label} trong SanoVids — job tạo trên ${site} vẫn chạy ở đó.`, warning: true }
   if (f.sentAway) return { text: `Đã huỷ ${f.label} trong SanoVids — job đã gửi sang ${site} vẫn chạy ở đó.`, warning: true }
   if (f.status === 'processing' && f.provider === 'sano-gateway') {
-    return { text: `Đã huỷ ${f.label} lúc đang gửi sang SANO — chưa rõ máy chủ đã nhận job chưa, kiểm tra trong app SANO.`, warning: true }
+    return { text: `Đã huỷ ${f.label} lúc đang gửi lên máy chủ — chưa rõ máy chủ đã nhận job chưa, kiểm tra trên web SanoVids.`, warning: true }
   }
   // The request was on its way (no remote id yet): the provider may still accept — and bill — it (see takeCostLine).
   if (f.status === 'processing') return { text: `Đã huỷ ${f.label} lúc đang gửi sang ${site} — nếu job đã được nhận thì có thể đã trừ ${credit}.`, warning: true }

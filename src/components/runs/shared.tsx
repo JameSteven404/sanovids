@@ -113,14 +113,14 @@ export function useSceneRunBlock(target: Scene | string | undefined): string | n
 
 // Credit amounts: lib/credits formatCredits / formatVnd and ./creditText (which wallet paid a take).
 
-const PROVIDER_SHORT: Record<ProviderId, string> = { mock: 'Demo cũ', dev: 'DEV', canvasapp: 'canvasapp', 'sano-gateway': 'SANO' }
+const PROVIDER_SHORT: Record<ProviderId, string> = { mock: 'Demo cũ', dev: 'DEV', canvasapp: 'canvasapp', 'sano-gateway': 'SanoVids' }
 
 const PROVIDER_TITLE: Record<ProviderId, string> = {
   mock: 'Demo cũ — video giả, trả bằng credit demo (không phải tiền thật)',
   dev: 'Phát triển (giả lập) — canvasapp giả lập trong máy, trả bằng credit dev (không phải tiền thật)',
   canvasapp: 'canvasapp.io.vn — video thật, trả bằng credit canvasapp của tài khoản bạn',
   // no cost words: a SANO take may come from its simulator (Take.simulated, the Run dialog says which)
-  'sano-gateway': 'Máy chủ SANO — tạo video qua app SANO',
+  'sano-gateway': 'Máy chủ SanoVids — tạo video qua web SanoVids',
 }
 
 /** Chip of a take made by a newer SanoVids build's provider (Take.foreignProvider) instead of "Demo cũ". */

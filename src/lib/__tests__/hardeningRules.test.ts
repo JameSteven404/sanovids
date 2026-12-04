@@ -552,12 +552,12 @@ describe('SANO desktop (sanoShell, docs/SANO-DESKTOP.md)', () => {
   })
 
   it('D237 failure dialog: Thử lại / Mở Canvas / Thoát; Enter retries, Esc quits (never Mở Canvas); one restart sentence', () => {
-    const d = h.sanoFailedDialog('Không mở được SANO tại http://127.0.0.1:8080/', 'Kiểm tra máy chủ SANO đã chạy chưa, rồi bấm Thử lại.')
+    const d = h.sanoFailedDialog('Không mở được SANO tại http://127.0.0.1:8080/', 'Kiểm tra máy chủ SanoVids đã chạy chưa, rồi bấm Thử lại.')
     expect(d).toEqual({
       type: 'error',
       title: 'Sano Agent',
       message: 'Không mở được SANO tại http://127.0.0.1:8080/',
-      detail: `Kiểm tra máy chủ SANO đã chạy chưa, rồi bấm Thử lại. ${h.SANO_FAILED_RESTART}`,
+      detail: `Kiểm tra máy chủ SanoVids đã chạy chưa, rồi bấm Thử lại. ${h.SANO_FAILED_RESTART}`,
       buttons: ['Thử lại', 'Mở Canvas', 'Thoát'],
       defaultId: 0,
       cancelId: 2,

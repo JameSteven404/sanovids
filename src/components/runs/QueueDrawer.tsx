@@ -253,7 +253,7 @@ function QueuePanel() {
         ) : provider === 'sano-gateway' ? (
           <span className="rq-demo-note real">
             {/* re-rendered on SANO's revision (useParked) */}
-            <Cloud size={12} /> Take mới gửi qua máy chủ SANO — {sanoModeNote(sanoGatewayProvider().mode())}
+            <Cloud size={12} /> Take mới gửi qua máy chủ SanoVids — {sanoModeNote(sanoGatewayProvider().mode())}
           </span>
         ) : (
           <span className="rq-demo-note real">

@@ -1220,7 +1220,7 @@ describe('runs engine: "Huỷ" while a submit is on its way never loses "maybe b
         const key = String(body.idempotencyKey)
         const id = `${owner}_${key}`
         if (jobs.has(id)) return json(200, { id, status: jobs.get(id)!.status })
-        if (body.expectMode && body.expectMode !== opts.mode) return json(409, { error: 'Máy chủ SANO vừa đổi chế độ chạy — chưa tạo job, không tính phí.', mode: opts.mode })
+        if (body.expectMode && body.expectMode !== opts.mode) return json(409, { error: 'Máy chủ SanoVids vừa đổi chế độ chạy — chưa tạo job, không tính phí.', mode: opts.mode })
         jobs.set(id, { owner, key, status: 'queued' })
         return json(202, { id, status: 'queued' })
       }

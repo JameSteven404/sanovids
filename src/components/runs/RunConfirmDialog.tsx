@@ -105,7 +105,7 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
   const sanoMode = sano ? sanoGatewayProvider().mode() : null
   // SANO's simulator: a sample clip, nothing billed — the amounts below are shown struck, never as the run's cost
   const free = sanoMode === 'simulator'
-  const sanoSays = sanoMode === 'live' ? 'video thật, chi phí do SANO quản lý' : sanoMode === 'simulator' ? 'Giả lập — clip mẫu, không phát sinh phí' : 'Máy chủ SANO chưa báo chế độ chạy'
+  const sanoSays = sanoMode === 'live' ? 'video thật, chi phí do máy chủ quản lý' : sanoMode === 'simulator' ? 'Giả lập — clip mẫu, không phát sinh phí' : 'Máy chủ SanoVids chưa báo chế độ chạy'
 
   // Development mode locked: a scene that had simulated (DEV) takes now runs for real — say so next to the cost.
   const hadDevTakes = useMemo(() => {
@@ -172,7 +172,7 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
           <div className="rq-foot-info">
             {sano ? (
               <span className="rq-balance real">
-                <Cloud size={14} /> Tạo video qua máy chủ SANO · {sanoSays}
+                <Cloud size={14} /> Tạo video qua máy chủ SanoVids · {sanoSays}
               </span>
             ) : (
               <FooterBalance preview={preview} info={info} />
@@ -197,7 +197,7 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
                     : demo
                       ? 'Gửi vào hàng đợi (demo cũ — credit giả lập)'
                       : sano
-                        ? `Tạo video qua máy chủ SANO — ${sanoSays}`
+                        ? `Tạo video qua máy chủ SanoVids — ${sanoSays}`
                         : 'Gửi sang canvasapp.io.vn — trừ credit canvasapp (tiền thật) khi job được nhận'
             }
           >
@@ -294,7 +294,7 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
                 <th>Cấu hình</th>
                 <th title="Ảnh tham chiếu (@image_N)">Ảnh</th>
                 <th>Cảnh báo</th>
-                <th className="num" title={sim ? `${unit} (giả lập, không phải tiền thật)` : sano ? `Credit (ước tính)${sanoMode === 'live' ? ' — chi phí thật do SANO tính' : ''}` : 'Credit canvasapp (ước tính, tiền thật)'}>
+                <th className="num" title={sim ? `${unit} (giả lập, không phải tiền thật)` : sano ? `Credit (ước tính)${sanoMode === 'live' ? ' — chi phí thật do máy chủ tính' : ''}` : 'Credit canvasapp (ước tính, tiền thật)'}>
                   Credit
                 </th>
                 <th>Trạng thái</th>
@@ -338,7 +338,7 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
           <span>
             {sanoMode === 'live' ? (
               <>
-                Tạo video qua <b>máy chủ SANO</b> bằng tài khoản SANO đang đăng nhập — video thật, chi phí do SANO quản lý.
+                Tạo video qua <b>máy chủ SanoVids</b> bằng tài khoản SanoVids đang đăng nhập — video thật, chi phí do máy chủ quản lý.
               </>
             ) : (
               <b>{sanoSays}.</b>
@@ -458,9 +458,9 @@ function ModalShell({
 function CreditSourceBadge({ kind, sano }: { kind: CreditInfo['kind']; sano: boolean }) {
   if (sano) {
     return (
-      <span className="rq-src real" title="Máy chủ SANO tạo video bằng tài khoản SANO đang đăng nhập">
+      <span className="rq-src real" title="Máy chủ SanoVids tạo video bằng tài khoản SanoVids đang đăng nhập">
         <Cloud size={12} />
-        Tạo video qua máy chủ SANO
+        Tạo video qua máy chủ SanoVids
       </span>
     )
   }

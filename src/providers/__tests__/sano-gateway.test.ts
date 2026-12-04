@@ -60,7 +60,7 @@ function fakeSano() {
       const body = JSON.parse(String(init.body))
       const had = [...jobs.values()].find((j) => j.key === body.idempotencyKey)
       if (had) return json(200, { id: had.id, status: had.status, mode: had.mode })
-      if (body.expectMode && body.expectMode !== opts.mode) return json(409, { error: 'Máy chủ SANO vừa đổi chế độ chạy — chưa tạo job, không tính phí.', mode: opts.mode })
+      if (body.expectMode && body.expectMode !== opts.mode) return json(409, { error: 'Máy chủ SanoVids vừa đổi chế độ chạy — chưa tạo job, không tính phí.', mode: opts.mode })
       const job: Job = { id: `job_${jobs.size + 1}`, key: body.idempotencyKey, status: 'queued', mode: opts.mode }
       jobs.set(job.id, job)
       if (opts.dropNextAnswer) {
@@ -122,7 +122,7 @@ describe('sano-gateway provider', () => {
     s.jobs.get('job_1')!.status = 'done'
     expect(await p.poll(['job_1', 'job_gone'])).toEqual([
       { remoteId: 'job_1', state: 'completed' },
-      { remoteId: 'job_gone', state: 'failed', error: 'Máy chủ SANO không còn job này.' },
+      { remoteId: 'job_gone', state: 'failed', error: 'Máy chủ SanoVids không còn job này.' },
     ])
 
     const seen: { received: number; total: number | null }[] = []

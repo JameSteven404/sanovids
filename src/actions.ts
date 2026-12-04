@@ -766,7 +766,7 @@ export function rerunTake(takeId: string, opts: { follow?: boolean } = {}) {
   else
     toast(
       sano
-        ? `Đang gửi lại ${takeLabel(takeId)} lên máy chủ SANO (cùng mã yêu cầu — SANO không tạo job thứ hai).`
+        ? `Đang gửi lại ${takeLabel(takeId)} lên máy chủ SanoVids (cùng mã yêu cầu — máy chủ không tạo job thứ hai).`
         : `Đang gửi lại ${takeLabel(takeId)} (cùng mã yêu cầu, tìm job cũ trước).`,
       { tone: 'success' },
     )
@@ -823,7 +823,7 @@ export function runNow(sceneIds: string[]) {
           ? // read in enqueue's tick: the same mode its takes were marked expectSimulated by
             sanoGatewayProvider().mode() === 'simulator'
             ? 'giả lập — clip mẫu, không phát sinh phí'
-            : `≈ ${formatCredits(res.cost, kind)} · chi phí do SANO quản lý`
+            : `≈ ${formatCredits(res.cost, kind)} · chi phí do máy chủ quản lý`
           : `≈ ${formatCredits(res.cost, kind)} canvasapp (trừ khi canvasapp nhận job)`
   toast(`Đã gửi ${res.queued} cảnh vào hàng đợi · ${cost}${res.skipped.length ? ` · bỏ qua ${res.skipped.length}` : ''}`, { tone: 'success' })
   return res

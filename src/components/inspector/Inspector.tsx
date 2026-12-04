@@ -206,7 +206,7 @@ function EmptyInspector() {
         </p>
       ) : sano ? (
         <p className="in-empty-foot faint">
-          <Cloud size={12} /> Tạo video qua máy chủ SANO: {sanoModeNote(sanoGatewayProvider().mode())}.
+          <Cloud size={12} /> Tạo video qua máy chủ SanoVids: {sanoModeNote(sanoGatewayProvider().mode())}.
         </p>
       ) : (
         <p className="in-empty-foot faint">

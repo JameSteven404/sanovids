@@ -357,7 +357,7 @@ export function requestInFlight(takeId: string): boolean {
 /** "Chạy lại" / retry() while requestInFlight(take): nothing new is sent before that request's outcome is known. */
 export const requestInFlightText = (pid: ProviderId): string =>
   pid === 'sano-gateway'
-    ? 'Lần gửi trước của take này chưa xong — SanoVids đang chờ máy chủ SANO trả lời. Đợi vài giây rồi bấm lại.'
+    ? 'Lần gửi trước của take này chưa xong — SanoVids đang chờ máy chủ SanoVids trả lời. Đợi vài giây rồi bấm lại.'
     : `Lần gửi trước của take này chưa xong — SanoVids đang chờ ${pid === 'dev' ? 'canvasapp giả lập' : 'canvasapp'} trả lời (có thể đã trừ ${pid === 'dev' ? 'credit dev' : 'credit'}). Đợi vài giây rồi bấm lại.`
 
 /**
@@ -379,7 +379,7 @@ export function checkTakesKey(takes: readonly Take[], sceneIds: readonly string[
 export function maybeBilledRunWarning(label: string, pid: ProviderId, unverifiable: boolean): string {
   if (pid === 'sano-gateway') {
     const recovery = unverifiable
-      ? 'SanoVids không kiểm tra được — xem lịch sử job trong app SANO trước'
+      ? 'SanoVids không kiểm tra được — xem lịch sử job trên web SanoVids trước'
       : `“Chạy lại” trên ${label} tìm job cũ trước khi gửi`
     return `${label}: chưa rõ kết quả lần gửi trước — ${recovery}; chạy ở đây là take MỚI, chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.`
   }
@@ -398,7 +398,7 @@ export function maybeBilledRunWarning(label: string, pid: ProviderId, unverifiab
  */
 export function paidCancelledRunWarning(label: string, pid: ProviderId): string {
   if (pid === 'sano-gateway') {
-    return `${label}: đã huỷ trong SanoVids nhưng job đã gửi sang máy chủ SANO — video của job đó xem trong app SANO; chạy ở đây là take MỚI, chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.`
+    return `${label}: đã huỷ trong SanoVids nhưng job đã gửi sang máy chủ SanoVids — video của job đó xem trên web SanoVids; chạy ở đây là take MỚI, chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.`
   }
   return pid === 'dev'
     ? `${label}: đã huỷ trong SanoVids nhưng job đã gửi sang canvasapp giả lập (đã trừ credit dev) — job vẫn còn trong Bảng phát triển; chạy ở đây là take MỚI, trừ thêm credit dev.`
@@ -427,7 +427,7 @@ export const DEV_UNKNOWN_SUBMIT_ERROR =
   'Không rõ yêu cầu đã tới canvasapp giả lập hay chưa (mất kết nối, hoặc trang bị đóng/tải lại đúng lúc đang gửi). Xem tab “Job & đơn nạp” của Bảng phát triển trước khi chạy lại để không trả credit dev hai lần.'
 /** The same for a SANO take: sending it again uses the same idempotency key (the take id), so SANO keeps one job. */
 export const SANO_UNKNOWN_SUBMIT_ERROR =
-  'Không rõ yêu cầu đã tới máy chủ SANO hay chưa (mất kết nối, hoặc trang bị đóng/tải lại đúng lúc đang gửi). Bấm “Thử lại”: SanoVids gửi lại đúng take này nên máy chủ SANO không tạo — và không tính tiền — job thứ hai.'
+  'Không rõ yêu cầu đã tới máy chủ SanoVids hay chưa (mất kết nối, hoặc trang bị đóng/tải lại đúng lúc đang gửi). Bấm “Thử lại”: SanoVids gửi lại đúng take này nên máy chủ SanoVids không tạo — và không tính tiền — job thứ hai.'
 
 /** UNKNOWN_SUBMIT_ERROR in the words of the take's provider ('dev': the Bảng phát triển, not canvasapp.io.vn). */
 export const unknownSubmitError = (pid: ProviderId): string =>
@@ -479,7 +479,7 @@ export function isUnverifiableSubmit(t: Pick<Take, 'provider' | 'remoteId' | 'st
 export const downloadFailedError = (detail: string, pid: ProviderId = 'canvasapp'): string => {
   const why = detail.trim().replace(/\.?$/, '.')
   if (pid === 'sano-gateway') {
-    return `Video đã tạo xong trên máy chủ SANO nhưng SanoVids không tải về được: ${why} Lấy video trực tiếp trong app SANO — chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.`
+    return `Video đã tạo xong trên máy chủ SanoVids nhưng SanoVids không tải về được: ${why} Lấy video trực tiếp trên web SanoVids — chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.`
   }
   return pid === 'dev'
     ? `Video đã tạo xong trên canvasapp giả lập (đã trừ credit dev) nhưng SanoVids không tải về được: ${why} Xem job trong Bảng phát triển (tab “Job & đơn nạp”, “Nhật ký”) — chạy lại cảnh sẽ trừ credit dev lần nữa.`
@@ -731,7 +731,7 @@ export const useRuns = create<RunsState>()((set, get) => ({
     const provider = getProvider(providerId)
     // A cold host read has no identity to preserve. Do not create an ownerless take that another account can adopt.
     if (providerId === 'sano-gateway' && !provider.account?.()) {
-      return { queued: 0, cost, skipped, error: 'Đang xác định tài khoản SANO. Chờ đăng nhập xong rồi bấm Chạy lại.' }
+      return { queued: 0, cost, skipped, error: 'Đang xác định tài khoản SanoVids. Chờ đăng nhập xong rồi bấm Chạy lại.' }
     }
     // Only the demo provider spends the local demo credits; a real provider charges the user's own account (and is
     // never blocked by the demo balance — canvasapp itself refuses a job the account cannot pay).
@@ -1749,7 +1749,7 @@ export const parkedReasons = (takes: readonly Take[]): string[] =>
     const why = t.status === 'queued' || t.status === 'processing' ? parkedReason(t) : null
     return why ? [why] : []
   })
-const WAITS_FOR: Record<string, string> = { [SANO_LOGIN_WAIT]: 'chờ đăng nhập SANO', [SANO_OTHER_ACCOUNT_WAIT]: 'chờ tài khoản SANO khác', [SANO_UNAVAILABLE]: 'chờ mở trong SANO', [CANVASAPP_RETIRED_REASON]: 'tạm dừng' }
+const WAITS_FOR: Record<string, string> = { [SANO_LOGIN_WAIT]: 'chờ đăng nhập SANO', [SANO_OTHER_ACCOUNT_WAIT]: 'chờ tài khoản SanoVids khác', [SANO_UNAVAILABLE]: 'chờ mở trong SANO', [CANVASAPP_RETIRED_REASON]: 'tạm dừng' }
 /** The queue chip / banner count of parkedReasons, with what they wait for ("2 take chờ đăng nhập SANO"). */
 export const parkedCountText = (parked: readonly string[]): string => `${parked.length} take ${WAITS_FOR[parked[0]] ?? 'đang chờ'}`
 

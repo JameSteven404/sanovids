@@ -467,7 +467,7 @@ export function totalCost(scenes: readonly { settings: VideoSettings }[], limits
 /** Second tooltip line of a canvasapp cost: the table is an estimate, the real account is billed by canvasapp. */
 export const REAL_COST_HINT = 'Ước tính — trừ trên tài khoản canvasapp khi job được nhận'
 /** The same inside the SANO app ('sano-gateway'): SANO bills the job. */
-export const SANO_COST_HINT = 'Ước tính — chi phí thật do máy chủ SANO tính'
+export const SANO_COST_HINT = 'Ước tính — chi phí thật do máy chủ SanoVids tính'
 
 /**
  * Tooltip of a cost, two lines: the amount with its wallet, then what that wallet means. `lead` goes first
@@ -475,7 +475,7 @@ export const SANO_COST_HINT = 'Ước tính — chi phí thật do máy chủ SA
  *   dev        "Chạy S01 · 20 credit dev\nCredit giả lập của chế độ Phát triển — không phải tiền thật"
  *   demo       "Chạy S01 · 20 credit demo\nCredit giả lập — không phải tiền thật"
  *   canvasapp  "Chạy S01 · ≈ 20 credit canvasapp (≈ 20.000đ)\nƯớc tính — trừ trên tài khoản canvasapp khi job được nhận"
- *   SANO       "Chạy S01 · ≈ 20 credit\nƯớc tính — chi phí thật do máy chủ SANO tính" (new takes go to 'sano-gateway')
+ *   SANO       "Chạy S01 · ≈ 20 credit\nƯớc tính — chi phí thật do máy chủ SanoVids tính" (new takes go to 'sano-gateway')
  * An unknown amount shows "—" (never a made-up number).
  */
 export function costTitle(n: number | null | undefined, kind: CreditKind, lead = ''): string {

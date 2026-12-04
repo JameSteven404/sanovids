@@ -101,7 +101,7 @@ export function checkTakeDelete(
   const all = (list: typeof found, provider: string) => list.every((t) => t.provider === provider)
   const mixedSano = (list: typeof found) => list.some((t) => t.provider === 'sano-gateway') && !all(list, 'sano-gateway')
   const places = (list: typeof found) => [...new Set(list.map((t) =>
-    t.provider === 'sano-gateway' ? 'app SANO' : t.provider === 'dev' ? 'Bảng phát triển (canvasapp giả lập)' : 'canvasapp.io.vn (phiên “SanoVids bridge”)',
+    t.provider === 'sano-gateway' ? 'web SanoVids' : t.provider === 'dev' ? 'Bảng phát triển (canvasapp giả lập)' : 'canvasapp.io.vn (phiên “SanoVids bridge”)',
   ))].join(' và ')
   if (paidPending) {
     const dev = all(pending, 'dev')
@@ -112,7 +112,7 @@ export function checkTakeDelete(
         : dev
           ? `${who} đã tạo xong trên canvasapp giả lập và đã trừ credit dev — SanoVids chưa tải về xong: xoá sẽ bỏ video đó trong SanoVids (job vẫn còn trong Bảng phát triển); chạy lại cảnh sẽ trừ credit dev lần nữa.`
           : all(pending, 'sano-gateway')
-            ? `${who} đã tạo xong trên máy chủ SANO — SanoVids chưa tải về xong: xoá sẽ bỏ video đó trong SanoVids (vẫn lấy được trong app SANO); chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.`
+            ? `${who} đã tạo xong trên máy chủ SanoVids — SanoVids chưa tải về xong: xoá sẽ bỏ video đó trong SanoVids (vẫn lấy được trên web SanoVids); chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.`
             : `${who} đã tạo xong trên canvasapp và đã trừ credit — SanoVids chưa tải về xong: xoá sẽ bỏ video đó trong SanoVids (vẫn tải được trên canvasapp.io.vn, phiên “SanoVids bridge”); chạy lại cảnh sẽ trừ credit lần nữa.`,
     )
   }
@@ -125,7 +125,7 @@ export function checkTakeDelete(
         : dev
           ? `${who}: không rõ canvasapp giả lập đã nhận (và trừ credit dev) chưa — “Chạy lại” trên take tìm job cũ trước khi gửi; xoá thì SanoVids không còn tìm lại job đó, chạy lại cảnh có thể trừ credit dev lần nữa.`
           : all(doubtful, 'sano-gateway')
-            ? `${who}: chưa rõ máy chủ SANO đã nhận job chưa — xem trong app SANO; “Chạy lại” trên take tìm job cũ trước khi gửi. Xoá thì SanoVids không còn tìm lại job đó; chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.`
+            ? `${who}: chưa rõ máy chủ SanoVids đã nhận job chưa — xem trên web SanoVids; “Chạy lại” trên take tìm job cũ trước khi gửi. Xoá thì SanoVids không còn tìm lại job đó; chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.`
             : `${who}: không rõ canvasapp đã nhận (và trừ credit) chưa — “Chạy lại” trên take tìm job cũ trước khi gửi; xoá thì SanoVids không còn tìm lại job đó, chạy lại cảnh có thể trừ credit lần nữa.`,
     )
   }
@@ -138,7 +138,7 @@ export function checkTakeDelete(
         : dev
           ? `${who} đang chạy trên canvasapp giả lập (job đã gửi hoặc đang gửi — có thể đã trừ credit dev): xoá chỉ bỏ theo dõi trong SanoVids, job vẫn chạy trong Bảng phát triển; chạy lại cảnh có thể trừ credit dev lần nữa.`
           : all(away, 'sano-gateway')
-            ? `${who} có job đã gửi hoặc đang gửi sang máy chủ SANO: xoá chỉ bỏ theo dõi trong SanoVids, job vẫn chạy trên SANO (xem trong app SANO); chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.`
+            ? `${who} có job đã gửi hoặc đang gửi sang máy chủ SanoVids: xoá chỉ bỏ theo dõi trong SanoVids, job vẫn chạy trên máy chủ (xem trên web SanoVids); chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy.`
             : `${who} đang chạy trên canvasapp (job đã gửi hoặc đang gửi — có thể đã trừ credit): xoá chỉ bỏ theo dõi trong SanoVids, job vẫn chạy trên canvasapp.io.vn (phiên “SanoVids bridge”); chạy lại cảnh có thể trừ credit lần nữa.`,
     )
   }
