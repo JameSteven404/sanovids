@@ -389,6 +389,7 @@ describe('Model (video-profiles): what SanoVids knows of the simulated site', ()
   const models = (patch: Partial<Record<keyof DevConfig['models'], Partial<DevConfig['models'][keyof DevConfig['models']]>>>): DevConfig['models'] => ({
     seedance_2_5: { ...DEV_CONFIG_DEFAULT.models.seedance_2_5, ...patch.seedance_2_5 },
     minimax_h3: { ...DEV_CONFIG_DEFAULT.models.minimax_h3, ...patch.minimax_h3 },
+    jimeng_2_5: { ...DEV_CONFIG_DEFAULT.models.jimeng_2_5, ...patch.jimeng_2_5 },
   })
 
   it('status line for each state', () => {

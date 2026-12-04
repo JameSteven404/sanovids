@@ -37,7 +37,7 @@ export const VIDEO_NODE_H = 600
 export const MAX_BRIDGE_PROMPT_CHARS = 400_000
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
-const MODEL_PROFILE: Record<ModelId, string> = { seedance_2_5: 'seedance_2_5', minimax_h3: 'minimax_h3' }
+const MODEL_PROFILE: Record<ModelId, string> = { seedance_2_5: 'seedance_2_5', minimax_h3: 'minimax_h3', jimeng_2_5: 'jimeng_2_5' }
 
 /** canvasapp's model_profile of a model; undefined for a model this build does not know (never sent). */
 export function modelProfileOf(model: ModelId): string {
@@ -219,6 +219,15 @@ export const PROFILE_FALLBACKS: Readonly<Record<ModelId, VideoProfile>> = {
     enabled: false,
     can_create: false,
     options: { modes: ['t2v', 'i2v', 'transform'], disabled_modes: ['transform'], durations: [5, 10, 15], resolutions: ['768p', '2k'], aspect_ratios: RATIOS },
+  },
+  // canvasapp never had Jimeng (SANO's gateway only): locked here.
+  jimeng_2_5: {
+    model_profile: 'jimeng_2_5',
+    display_name: 'Jimeng (Seedance 2.5 CN)',
+    visible: false,
+    enabled: false,
+    can_create: false,
+    options: { modes: ['t2v'], disabled_modes: [], durations: [5, 10, 15, 30], resolutions: ['480p', '720p', '1080p'], aspect_ratios: RATIOS },
   },
 }
 

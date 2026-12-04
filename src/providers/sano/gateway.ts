@@ -103,6 +103,8 @@ export interface SanoGatewayDeps {
   getBlob: (imageId: string) => Promise<Blob | null | undefined>
   /** What settingsLimits() / limitsInfo() return may have changed (providers/index bumps the UI signal). */
   onLimitsChange?: () => void
+  /** The account a token belongs to; default tokenAccount (a JWT's sub). SANO's opaque sano_ sessions need the host's id. */
+  accountOf?: (token: string) => string | undefined
   now?: () => number
 }
 
@@ -211,6 +213,7 @@ function uncertainError(why: string): ProviderError {
 
 export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayProvider {
   const now = deps.now ?? Date.now
+  const accountOf = deps.accountOf ?? tokenAccount
   let caps: { models: Map<string, SanoModel>; at: number; firm: SettingsLimits; stale: SettingsLimits } | null = null
   let reading: Promise<Map<string, SanoModel>> | null = null
   let lastAttempt: LimitsInfo['lastAttempt'] = null
@@ -286,7 +289,7 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
     read = true
     if (token !== host) {
       host = token
-      hostAccount = token ? tokenAccount(token) : undefined
+      hostAccount = token ? accountOf(token) : undefined
     }
     tell()
     return token
@@ -316,7 +319,7 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
       signal.throwIfAborted()
       if (tokenState() !== 'ok' || !token || token !== host) throw loginDeferred()
       // Check the exact bearer about to be sent, not a shared account overwritten by another callback meanwhile.
-      if (want !== undefined && (tokenAccount(token) ?? null) !== want) throw new ProviderError('deferred', SANO_OTHER_ACCOUNT)
+      if (want !== undefined && (accountOf(token) ?? null) !== want) throw new ProviderError('deferred', SANO_OTHER_ACCOUNT)
       const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` }
       beforeSend?.() // same synchronous step as the request itself (mayHaveSent)
       // no cookies: the token alone says whose job it is (an ambient SANO session of another account never rides along)
@@ -504,7 +507,7 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
 
     async freshAccount() {
       const token = deps.available() ? await readToken().catch(() => null) : null
-      return token ? (tokenAccount(token) ?? null) : null
+      return token ? (accountOf(token) ?? null) : null
     },
 
     blockedReason(account) {

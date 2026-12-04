@@ -53,6 +53,20 @@ export const MODELS: Record<ModelId, ModelSpec> = {
     },
     color: '#7c9cff',
   },
+  // Jimeng = Seedance 2.5 sold in mainland China (Volcengine Ark, doubao-seedance-2-5): only through SANO's gateway.
+  jimeng_2_5: {
+    id: 'jimeng_2_5',
+    name: 'Jimeng (Seedance 2.5 CN)',
+    short: 'Jimeng',
+    modes: ['t2v'],
+    durations: [5, 10, 15, 30],
+    resolutions: ['480p', '720p', '1080p'],
+    ratios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
+    maxRefImages: 30,
+    promptLimit: () => 20000,
+    pricing: {},
+    color: '#3fb6a8',
+  },
 }
 
 /**

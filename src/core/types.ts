@@ -10,7 +10,7 @@
 // left in a prompt stays verbatim but blocks the run (core/compile retiredVideoTokens). Never reuse `videoRefs`,
 // `legacyVideoRefs`, `@video_N` or the `vref` wire kind with another meaning.
 
-export type ModelId = 'seedance_2_5' | 'minimax_h3'
+export type ModelId = 'seedance_2_5' | 'minimax_h3' | 'jimeng_2_5'
 export type Mode = 't2v' | 'i2v' | 'transform'
 export type AssetKind = 'character' | 'location' | 'prop' | 'style'
 export type EdgeMode = 'hidden' | 'selected' | 'all'
