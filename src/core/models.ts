@@ -124,5 +124,6 @@ export function settingsLabel(s: VideoSettings): string {
 
 /** Whether this mode sends reference images. */
 export function usesRefs(s: VideoSettings): boolean {
-  return s.model === 'seedance_2_5' || s.mode === 'i2v'
+  // Every 即梦 model is Seedance too: its Text → Video sends the scene's reference images (SANO hands them to 即梦).
+  return s.model === 'seedance_2_5' || s.model.startsWith('jimeng_') || s.mode === 'i2v'
 }
