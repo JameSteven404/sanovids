@@ -64,9 +64,11 @@ export interface SettingsLimits {
   /**
    * The gateway's own price of `s` in credits from the same read (canvasapp: the profile's options.pricing, what its
    * Run button shows), or null when the read holds none for `s` — SanoVids' table (core/models costOf) applies then.
+   * NaN: this gateway prices everything itself and has no price for `s` (SANO's 即梦 tokens): unknown, shown "—",
+   * never SanoVids' table. `refs` = the pictures the job sends, when known (SANO prices jobs with references apart).
    * Missing = no prices. Never throws.
    */
-  price?(s: VideoSettings): number | null
+  price?(s: VideoSettings, refs?: number): number | null
 }
 
 export const NO_LIMITS: SettingsLimits = Object.freeze({ source: 'none' as const, firm: false, issues: () => [] })
@@ -174,6 +176,21 @@ export interface RemoteStatus {
    * provider issue until a poll follows every job again.
    */
   waiting?: string
+  /** SANO's 即梦 tokens for this job (Take.tokens): withheld while it runs, the final charged once done / failed. */
+  tokens?: JobTokens
+}
+
+/** Whole tokens SANO's 即梦 wallet holds for a job (`withheld`) and finally took (`charged`; 0 = nothing). */
+export interface JobTokens {
+  withheld?: number
+  charged?: number
+}
+
+/** What a job a provider created / found is (submit, recover): its id, SANO's simulator mark, SANO's tokens. */
+export interface SubmittedJob {
+  remoteId: string
+  simulated?: boolean
+  tokens?: JobTokens
 }
 
 export interface JobResult {
@@ -229,16 +246,17 @@ export interface VideoProvider {
    * Create the job (req.key = idempotency key). Errors: code 'cancelled' (see SubmitOptions, nothing was created);
    * `uncertain: true` (see isSubmitUncertain) when the job may exist at the provider although no id came back;
    * also `unverifiable: true` (isSubmitUnverifiable) when an earlier request of that key can no longer be checked.
-   * `simulated`: the provider made a sample clip, nothing billed (SANO's simulator) — kept on the take.
+   * `simulated`: the provider made a sample clip, nothing billed (SANO's simulator) — kept on the take; `tokens`: what
+   * SANO's wallet withheld for it (Take.tokens).
    */
-  submit(req: JobRequest, opts?: SubmitOptions): Promise<{ remoteId: string; simulated?: boolean }>
+  submit(req: JobRequest, opts?: SubmitOptions): Promise<SubmittedJob>
   /**
    * Find the job an earlier submit of `req.key` created (the page closed / reloaded before its id was saved)
    * WITHOUT ever creating one. Null = none known. Optional: without it such takes fail as "unknown". Code 'deferred'
    * = cannot ask from this page now (SANO: outside the SANO app, no usable token, another account): no news, the take
    * stays as it is.
    */
-  recover?(req: JobRequest): Promise<{ remoteId: string; simulated?: boolean } | null>
+  recover?(req: JobRequest): Promise<SubmittedJob | null>
   /**
    * Synchronous: the account (a key, a hint) its requests go under now; null = not known. Optional (SANO only): a take
    * it sends or looks up is bound to it (Take.account) and only followed — or sent again — under that account.

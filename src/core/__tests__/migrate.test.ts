@@ -592,8 +592,10 @@ describe('values of a newer build for a model this build knows (config marker)',
     const oldMix = migrateProject(project(2, { model: 'seedance_2_5', mode: 'i2v', duration: 10, resolution: '2k', ratio: '16:9' }))
     expect('foreignSettings' in oldMix.scenes[0]).toBe(false)
     expect(oldMix.scenes[0].settings).toMatchObject({ mode: 't2v', resolution: '480p' })
-    const v2new = migrateProject(project(2, FOURK))
-    expect(v2new.scenes[0].foreignSettings).toEqual(FOURK)
+    // 4k / 21:9 are offered by the 即梦 models now: values no model here ever offered
+    const EIGHTK = { ...FOURK, resolution: '8k', ratio: '32:9' }
+    const v2new = migrateProject(project(2, EIGHTK))
+    expect(v2new.scenes[0].foreignSettings).toEqual(EIGHTK)
     // the same mix in a newer schema: kept (a newer build may have added 2k to Seedance)
     expect(migrateProject(project(3, { model: 'seedance_2_5', mode: 't2v', duration: 10, resolution: '2k', ratio: '16:9' })).scenes[0].foreignSettings).toMatchObject({ resolution: '2k' })
   })
@@ -609,8 +611,8 @@ describe('values of a newer build for a model this build knows (config marker)',
       expect(migrateProject(JSON.parse(JSON.stringify(p)))).toEqual(p)
     }
     // one lost value that fits, one too big: the marker keeps the one it can, and stays as it is at the next load
-    const mixed = { ...huge, resolution: '4k' }
-    const kept = { model: 'seedance_2_5', mode: 't2v', duration: 5, resolution: '4k' }
+    const mixed = { ...huge, resolution: '8k' }
+    const kept = { model: 'seedance_2_5', mode: 't2v', duration: 5, resolution: '8k' }
     const m = migrateProject(project(2, mixed))
     expect(m.presets[0].foreignSettings).toEqual(kept)
     expect(m.scenes[0].foreignSettings).toEqual(kept)
@@ -655,5 +657,15 @@ describe('imported takes ("Nhập job") in saved data', () => {
     expect(migrateTake({ ...base, imported: null })).not.toHaveProperty('imported')
     // the remote id and provider stay: the engine polls it again after a reload, never submits it
     expect(migrateTake({ ...base, imported })).toMatchObject({ provider: 'canvasapp', remoteId: 'proj1:job9', charged: false })
+  })
+})
+
+describe("SANO's token amounts on a take (a file from elsewhere: a trust boundary)", () => {
+  it('keeps finite amounts ≥ 0 only, drops the field otherwise', () => {
+    const t = { id: 't', sceneId: 's', number: 1, status: 'completed', provider: 'sano-gateway', remoteId: 'job_1' }
+    expect(migrateTake(JSON.parse(JSON.stringify({ ...t, tokens: { withheld: 326500, charged: 0 } }))).tokens).toEqual({ withheld: 326500, charged: 0 })
+    expect(migrateTake({ ...t, tokens: { withheld: -5, charged: 'all', extra: 1 } })).not.toHaveProperty('tokens')
+    expect(migrateTake({ ...t, tokens: { withheld: Number.POSITIVE_INFINITY, charged: 7 } }).tokens).toEqual({ charged: 7 })
+    expect(migrateTake({ ...t, tokens: 'lots' })).not.toHaveProperty('tokens')
   })
 })

@@ -54,7 +54,7 @@ import { costOf, isModelId, MODELS, usesRefs } from '../core/models'
 import { isForeignTake, migrateTake, parkForeignTake } from '../core/migrate'
 import { runBlockReason } from '../core/runRules'
 import type { Asset, ModelId, Scene, Size, Take, XY } from '../core/types'
-import { chargedDemo, DEMO_CREDITS_DEFAULT, formatCreditNumber } from '../lib/credits'
+import { chargedDemo, DEMO_CREDITS_DEFAULT, formatCreditNumber, formatCredits } from '../lib/credits'
 import { useDownloadPrefs } from '../lib/downloads'
 import { putBlob } from '../lib/imageStore'
 import { activeProviderId, CANVASAPP_RETIRED_REASON, canvasappRetired, getProvider, providerBlockedReason, providerLimits, registerProvider, sanoGatewayProvider, useProviderLimits } from '../providers'
@@ -63,6 +63,7 @@ import { useDevAccess } from '../providers/devAccess'
 import type { SiteJobClaim, SiteTakeDraft } from '../providers/canvasapp/siteJobs'
 import { jobRefCount, settingsRunBlock, settingsRunWarning, takeCost } from '../providers/limits'
 import { SANO_LOGIN_TEXT, SANO_LOGIN_WAIT, SANO_OTHER_ACCOUNT, SANO_OTHER_ACCOUNT_WAIT, SANO_UNAVAILABLE } from '../providers/sano'
+import type { SanoBalance, SanoGatewayProvider } from '../providers/sano/gateway'
 import { createMockProvider, DEFAULT_MOCK_SETTINGS, parseMockSettings, type MockSettings } from '../providers/mock'
 import { posterFromVideo } from '../providers/poster'
 import {
@@ -77,8 +78,10 @@ import {
   type JobFrame,
   type JobImage,
   type JobRequest,
+  type JobTokens,
   type ProviderId,
   type RemoteStatus,
+  type SubmittedJob,
   type VideoProvider,
 } from '../providers/types'
 import { browserLocks, createEngineLock, engineLockName, type LockManagerLike } from './engineLock'
@@ -315,11 +318,42 @@ export function mayHaveBeenSent(takeId: string): boolean {
  * lost ("không rõ" / unverifiable text); or nothing was sent / it was refused (nothing created) — `unmark`: the mark its
  * own cancel put on the take goes (a take "maybe billed" by an earlier request keeps it).
  */
-type LateOutcome = { kind: 'job'; remoteId: string; simulated?: true } | { kind: 'uncertain'; error: string } | { kind: 'nothing-sent'; unmark: boolean }
+type LateOutcome =
+  | { kind: 'job'; remoteId: string; simulated?: true; tokens?: JobTokens }
+  | { kind: 'uncertain'; error: string }
+  | { kind: 'nothing-sent'; unmark: boolean }
 
-/** What a take keeps of a job its provider gave: the id, and SANO's simulator mark (a sample clip, nothing billed). */
-const jobOf = (j: { remoteId: string; simulated?: boolean }): { remoteId: string; simulated?: true } =>
-  j.simulated ? { remoteId: j.remoteId, simulated: true } : { remoteId: j.remoteId }
+/** What a take keeps of a job its provider gave: the id, SANO's simulator mark (a sample clip, nothing billed), its tokens. */
+const jobOf = (j: SubmittedJob): { remoteId: string; simulated?: true; tokens?: JobTokens } => ({
+  remoteId: j.remoteId,
+  ...(j.simulated ? { simulated: true as const } : {}),
+  ...(j.tokens ? { tokens: j.tokens } : {}),
+})
+
+/**
+ * Tokens SANO's wallet will withhold for takes queued here and not taken by SANO yet (no job id): the balance SANO last
+ * said does not count them. Simulator takes and takes without a price (NaN) cost nothing here.
+ */
+export function sanoPendingTokens(takes: readonly Take[]): number {
+  return takes
+    .filter((t) => providerOf(t) === 'sano-gateway' && (t.status === 'queued' || t.status === 'processing') && !t.remoteId && !t.simulated && !t.expectSimulated)
+    .reduce((sum, t) => sum + (Number.isFinite(t.cost) ? t.cost : 0), 0)
+}
+
+/** SANO's wallet a new run is checked against: null = nothing to check (simulator, no wallet: Ark), undefined = not read. */
+export function sanoRunWallet(): SanoBalance | null | undefined {
+  // the registered provider: the one its takes are sent with (the app's is sanoGatewayProvider())
+  const p = getProvider('sano-gateway') as Partial<SanoGatewayProvider>
+  return p.mode?.() === 'simulator' || !p.balance ? null : p.balance()
+}
+
+/** Why a SANO run of `needed` tokens cannot go when `left` are available (NaN = balance not read; needed NaN = no price). */
+export function sanoShortText(needed: number, left: number): string {
+  if (!Number.isFinite(left)) return 'Chưa đọc được số dư token 即梦 — mở lại hộp Chạy để đọc.'
+  if (!Number.isFinite(needed)) return 'Máy chủ SanoVids chưa có giá token cho cảnh đã chọn — mở lại hộp Chạy để đọc bảng giá.'
+  return `Không đủ token 即梦: cần ${formatCredits(needed, 'sano')}, còn ${formatCredits(Math.max(0, left), 'sano')}.`
+}
+
 /**
  * Which outcome wins when two requests of a take report (a submit and the look-up beside it): what is known best. The
  * take's own submit proving nothing went out (`by` 'submit') outranks a look-up that found nothing: that look-up was
@@ -699,11 +733,12 @@ export const useRuns = create<RunsState>()((set, get) => ({
       .filter((s): s is Scene => !!s)
       .map((scene) => {
         const compiled = compileScene(project, scene)
+        const refs = jobRefCount(scene, compiled)
         // The one rule list (core/runRules) shared with every Run button (retired @video text blocks the scene); the
         // gateway's sure refusal of the settings comes last.
-        const settingsBlock = settingsRunBlock(limits, scene.settings, jobRefCount(scene, compiled))
+        const settingsBlock = settingsRunBlock(limits, scene.settings, refs)
         const reason = runBlockReason({ scene, assets: project.assets, compiled, settingsBlock, spec: MODELS[scene.settings.model] })
-        const warning = reason ? null : settingsRunWarning(limits, scene.settings, providerId, jobRefCount(scene, compiled))
+        const warning = reason ? null : settingsRunWarning(limits, scene.settings, providerId, refs)
         const before = reason ? undefined : newest.get(scene.id)
         const label = before ? takeCode(scene.order, before.number) : ''
         const billed = !before
@@ -714,7 +749,7 @@ export const useRuns = create<RunsState>()((set, get) => ({
               ? paidCancelledRunWarning(label, providerOf(before))
               : null
         const warnings = billed || warning ? [...(billed ? [billed] : []), ...compiled.warnings, ...(warning ? [warning] : [])] : compiled.warnings
-        return { sceneId: scene.id, ok: !reason, reason, cost: takeCost(limits, scene.settings), warnings }
+        return { sceneId: scene.id, ok: !reason, reason, cost: takeCost(limits, scene.settings, refs), warnings }
       })
   },
 
@@ -743,6 +778,14 @@ export const useRuns = create<RunsState>()((set, get) => ({
         skipped,
         error: `Không đủ credit demo: cần ${formatCreditNumber(cost)}, còn ${formatCreditNumber(get().credits)} (credit giả lập — đặt lại hoặc thêm trong Cài đặt).`,
       }
+    }
+    // SANO's 即梦 wallet (not its simulator): never above what is available, takes not sent yet counted (the Run dialog
+    // says the same). NaN (no price, balance not read) never passes. SANO's 402 stays the real gate; a retried
+    // "maybe billed" take does not come here (same key, never withheld twice).
+    const wallet = providerId === 'sano-gateway' ? sanoRunWallet() : null
+    if (wallet !== null) {
+      const left = wallet ? wallet.tokens - wallet.withheld - sanoPendingTokens(get().takes) : NaN
+      if (!(cost <= left)) return { queued: 0, cost, skipped, error: sanoShortText(cost, left) }
     }
 
     const now = Date.now()
@@ -1636,8 +1679,12 @@ async function pollProvider(pid: ProviderId, remoteIds: string[], gen: number) {
       .map((t) => [remoteIdOf(t)!, t]),
   )
   const progress = new Map<string, number>()
+  // SANO's tokens (withheld, then the final charged on 'done' / 'failed' — polling stops after them): kept whatever the state
+  const tokens = new Map<string, JobTokens>()
   for (const st of statuses) {
     const t = byRemote.get(st.remoteId)
+    const merged = t && st.tokens ? { ...t.tokens, ...st.tokens } : null
+    if (t && merged && (merged.withheld !== t.tokens?.withheld || merged.charged !== t.tokens?.charged)) tokens.set(t.id, merged)
     if (!t || fetching.has(t.id)) continue
     switch (st.state) {
       case 'queued':
@@ -1670,6 +1717,7 @@ async function pollProvider(pid: ProviderId, remoteIds: string[], gen: number) {
     }
   }
   if (progress.size) useRuns.setState((s) => ({ takes: s.takes.map((t) => (progress.has(t.id) && t.status === 'processing' ? { ...t, progress: progress.get(t.id)! } : t)) }))
+  if (tokens.size) useRuns.setState((s) => ({ takes: s.takes.map((t) => (tokens.has(t.id) ? { ...t, tokens: tokens.get(t.id)! } : t)) }))
 }
 
 async function finishTake(id: string, remoteId: string, gen: number) {

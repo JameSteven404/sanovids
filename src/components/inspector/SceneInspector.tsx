@@ -23,7 +23,7 @@ import { toast, useUI } from '../../store/ui'
 import { typeOnNode } from '../canvas/SceneNodeEditor'
 import { AssetAvatar } from '../common/Media'
 import { appliedPresetId, costTitle, creditTone } from '../sidebar/shared'
-import { useSceneRunBlock, useTakeCost } from '../runs/shared'
+import { useSceneJobRefs, useSceneRunBlock, useTakeCost } from '../runs/shared'
 import { TakeStrip } from '../runs/TakeStrip'
 import { FinalPromptPreview } from './FinalPromptPreview'
 import { RefThumb, useImagePreview } from './ImagePreview'
@@ -214,7 +214,7 @@ const SettingsSection = memo(function SettingsSection({ sceneId }: { sceneId: st
   const presetId = settings ? appliedPresetId(storedPresetId, settings, presets) : null
   const presetIds = useMemo(() => [presetId], [presetId])
   const creditKind = useCreditKind()
-  const cost = useTakeCost(settings)
+  const cost = useTakeCost(settings, useSceneJobRefs(sceneId))
   if (!settings) return null
   const preset = presets.find((p) => p.id === presetId)
   return (

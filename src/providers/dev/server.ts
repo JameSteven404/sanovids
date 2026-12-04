@@ -133,6 +133,10 @@ export const DEV_CONFIG_DEFAULT: DevConfig = {
     seedance_2_5: { can_create: true, disabled_modes: [], off_durations: [], off_resolutions: [], off_ratios: [] },
     minimax_h3: { can_create: true, disabled_modes: [], off_durations: [], off_resolutions: [], off_ratios: [] },
     jimeng_2_5: { can_create: false, disabled_modes: [], off_durations: [], off_resolutions: [], off_ratios: [] },
+    jimeng_2_5_flash: { can_create: false, disabled_modes: [], off_durations: [], off_resolutions: [], off_ratios: [] },
+    jimeng_2_0: { can_create: false, disabled_modes: [], off_durations: [], off_resolutions: [], off_ratios: [] },
+    jimeng_2_0_fast: { can_create: false, disabled_modes: [], off_durations: [], off_resolutions: [], off_ratios: [] },
+    jimeng_2_0_mini: { can_create: false, disabled_modes: [], off_durations: [], off_resolutions: [], off_ratios: [] },
   },
   loginCookie: 'session',
   encryption: 'ok',
@@ -766,8 +770,8 @@ function mergeConfig(raw: unknown): DevConfig {
 /** /api/video-profiles of the simulated site for these model toggles (every model of SanoVids' table). */
 export function devVideoProfiles(models: DevConfig['models'], pricePercent: number = 100): VideoProfile[] {
   const scale = (n: number) => Math.max(1, Math.round((n * pricePercent) / 100))
-  // canvasapp (simulated here) never had Jimeng: SANO's gateway only.
-  return (Object.values(MODELS) as (typeof MODELS)[ModelId][]).filter((m) => m.id !== 'jimeng_2_5').map((m) => {
+  // canvasapp (simulated here) never had 即梦: SANO's gateway only.
+  return (Object.values(MODELS) as (typeof MODELS)[ModelId][]).filter((m) => !m.id.startsWith('jimeng_')).map((m) => {
     const t = models[m.id] ?? DEV_CONFIG_DEFAULT.models[m.id]
     return {
       model_profile: m.id,

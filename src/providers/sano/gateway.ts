@@ -1,12 +1,16 @@
 // Provider 'sano-gateway' (D216 TH-15): the SanoVids web build running inside the SANO app (served by SANO under
 // /sanovids/) sends its jobs to the SANO server instead of canvasapp. The SANO server owns the real video providers,
 // the login and the costs; this file is only its client. Contract (same origin as the page, base /api/video):
-//   GET  /capabilities                    → { mode?, models: [{ id, label, ratios, resolutions, durations, maxRefs }] }
+//   GET  /capabilities                    → { mode?, models: [{ id, label, ratios, resolutions, durations, maxRefs,
+//                                           prices?: [{ resolution, duration, refs: boolean, tokens }] }],
+//                                           balance?: { tokens, withheld, vndPerMillion? } }
 //   POST /jobs { idempotencyKey, model, prompt, settings: { ratio, resolution, duration }, refs: [{ name, mime, data }],
-//                expectMode? }          → 202 { id, status }; the same idempotencyKey again → 200, the same job (first);
-//                                         expectMode ≠ what SANO runs → 409 { error, mode }, nothing created
-//   GET  /jobs?idempotencyKey=<k>         → { id, status } | 404 (recover after a crash / reload)
-//   GET  /jobs/<id>                       → { id, status: queued|running|done|failed|unknown, progress?, error? }
+//                expectMode? }          → 202 { id, status, tokens? }; the same idempotencyKey again → 200, the same job
+//                                         (first; never withheld twice); expectMode ≠ what SANO runs → 409 { error, mode },
+//                                         nothing created; price above what is available → 402 { error, code:
+//                                         'insufficient-tokens', needed, available }, nothing created
+//   GET  /jobs?idempotencyKey=<k>         → { id, status, tokens? } | 404 (recover after a crash / reload)
+//   GET  /jobs/<id>                       → { id, status: queued|running|done|failed|unknown, progress?, error?, tokens? }
 //   GET  /jobs/<id>/result                → the MP4
 //   POST /jobs/<id>/cancel                → { id, status } (only while queued)
 // `mode` ('simulator' | 'live', on /capabilities and on every job): what SANO runs. Missing (no backend) = unknown,
@@ -26,6 +30,11 @@
 // under another one (SANO_OTHER_ACCOUNT); a job request whose token turns out to be another account's than the one the
 // engine chose for is 'deferred' before it is sent. A request without a usable token, or answered 401, is 'deferred'
 // with SANO_LOGIN_TEXT (nothing created).
+// Tokens (SANO's 即梦 API wallet, whole tokens): `balance` is there only when SANO's provider has a wallet; available =
+// tokens − withheld. With it (and not in the simulator) every model setting needs a price (sanoIssues requirePrice) and
+// the Run dialog / store/runs enqueue refuse a run above what is available — SANO's 402 is still the real gate.
+// Without it (simulator, Ark) nothing is checked here. Prices are SANO's only: no price = NaN ("—"), never SanoVids'
+// table. A job's `tokens` = { withheld?, charged? }: 'done' carries the final charged, 'failed' charged 0 (Take.tokens).
 // The idempotency key is the take id: sending a take again (lost answer, "Chạy lại") never creates — or pays for — a
 // second job, so an uncertain submit is simply sent again with the same key (no ledger like canvasapp's).
 // `model` is SanoVids' ModelId ('seedance_2_5', 'minimax_h3'): SANO's /capabilities must list models under those ids.
@@ -33,10 +42,10 @@
 // Pure: fetch, the host's token and the media store are injected (tests use a fake server, no DOM here).
 import { MODELS } from '../../core/models'
 import type { ModelId, VideoSettings } from '../../core/types'
+import { tokenAmounts } from '../../lib/credits'
 import { accountKey } from '../canvasapp/adapter'
 import { capabilitiesFromModels } from '../capabilities'
 import {
-  NO_LIMITS,
   ProviderError,
   type JobRequest,
   type LimitsInfo,
@@ -46,6 +55,7 @@ import {
   type RemoteStatus,
   type SettingsIssue,
   type SettingsLimits,
+  type SubmittedJob,
   type VideoProvider,
 } from '../types'
 
@@ -83,6 +93,14 @@ export const DOWNLOAD_MS = 60 * 60_000
 export type SanoMode = 'simulator' | 'live'
 export type SanoTokenState = 'none' | 'refused' | 'ok'
 
+export interface SanoPrice {
+  resolution: string
+  duration: number
+  /** The price of a job that sends reference images (true) or none (false). */
+  refs: boolean
+  tokens: number
+}
+
 export interface SanoModel {
   id: string
   label: string
@@ -90,6 +108,15 @@ export interface SanoModel {
   resolutions: string[]
   durations: number[]
   maxRefs: number
+  /** Whole tokens per job (SANO's 即梦 wallet); [] = SANO gave none. */
+  prices: SanoPrice[]
+}
+
+/** SANO's 即梦 wallet as /capabilities said it: available = tokens − withheld; vndPerMillion = admin's đồng per 1 000 000. */
+export interface SanoBalance {
+  tokens: number
+  withheld: number
+  vndPerMillion?: number
 }
 
 export interface SanoGatewayDeps {
@@ -112,6 +139,11 @@ export type SanoGatewayProvider = VideoProvider &
   Required<Pick<VideoProvider, 'recover' | 'mayHaveSent' | 'cancel' | 'reset' | 'settingsLimits' | 'limitsInfo' | 'refreshLimits' | 'account'>> & {
     /** What SANO last said it runs (/capabilities or a newly created job); null = it has not said. */
     mode(): SanoMode | null
+    /**
+     * SANO's 即梦 wallet from the last /capabilities read (withheld also counts jobs SANO took since): null = it has none
+     * (simulator, Ark: no balance check); undefined = not read yet.
+     */
+    balance(): SanoBalance | null | undefined
     tokenState(): SanoTokenState
     /** Synchronous: why a new take — or a take bound to `account` — cannot be sent / followed from here now, or null. */
     blockedReason(account?: string): string | null
@@ -122,6 +154,27 @@ const STATES: Record<string, RemoteState> = { queued: 'queued', running: 'proces
 const modeOf = (b: Record<string, unknown> | null): SanoMode | null => (b?.mode === 'simulator' || b?.mode === 'live' ? b.mode : null)
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+
+/** A whole-token amount as SANO may send it: finite and ≥ 0. */
+const amount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
+
+const pricesOf = (v: unknown): SanoPrice[] =>
+  (Array.isArray(v) ? v : [])
+    .filter((p) => p && typeof p.resolution === 'string' && typeof p.duration === 'number' && typeof p.refs === 'boolean' && amount(p.tokens))
+    .map((p) => ({ resolution: p.resolution, duration: p.duration, refs: p.refs, tokens: p.tokens }))
+
+/** /capabilities' balance (a trust boundary): null when missing or malformed — SANO's provider has no wallet. */
+export function parseBalance(body: unknown): SanoBalance | null {
+  const b = (body as { balance?: unknown } | null)?.balance as Record<string, unknown> | undefined
+  if (!b || typeof b !== 'object' || !amount(b.tokens) || !amount(b.withheld)) return null
+  return { tokens: b.tokens, withheld: b.withheld, ...(amount(b.vndPerMillion) && b.vndPerMillion > 0 ? { vndPerMillion: b.vndPerMillion } : {}) }
+}
+
+/** SANO's price of `s` in tokens (refs > 0 = the price with reference images; unknown = none), or null. */
+export function sanoPrice(models: Map<string, SanoModel>, s: Pick<VideoSettings, 'model' | 'duration' | 'resolution'>, refs?: number): number | null {
+  const withRefs = (refs ?? 0) > 0
+  return models.get(s.model)?.prices.find((p) => p.resolution === s.resolution && p.duration === s.duration && p.refs === withRefs)?.tokens ?? null
+}
 
 /** /capabilities as SanoVids reads it (a trust boundary: malformed entries are dropped). */
 export function parseCapabilities(body: unknown): Map<string, SanoModel> {
@@ -136,13 +189,22 @@ export function parseCapabilities(body: unknown): Map<string, SanoModel> {
       resolutions: strings(m.resolutions),
       durations: Array.isArray(m.durations) ? m.durations.filter((d: unknown): d is number => typeof d === 'number') : [],
       maxRefs: typeof m.maxRefs === 'number' && m.maxRefs >= 0 ? m.maxRefs : 0,
+      prices: pricesOf(m.prices),
     })
   }
   return models
 }
 
-/** What SANO refuses in `s` (and in `refs`, the pictures the job sends, when known), in the submit's order. */
-export function sanoIssues(models: Map<string, SanoModel>, s: Pick<VideoSettings, 'model' | 'duration' | 'resolution' | 'ratio'>, refs?: number): SettingsIssue[] {
+/**
+ * What SANO refuses in `s` (and in `refs`, the pictures the job sends, when known), in the submit's order.
+ * `requirePrice` (SANO has a wallet and does not run its simulator): a setting SANO gave no token price for is refused.
+ */
+export function sanoIssues(
+  models: Map<string, SanoModel>,
+  s: Pick<VideoSettings, 'model' | 'duration' | 'resolution' | 'ratio'>,
+  refs?: number,
+  requirePrice = false,
+): SettingsIssue[] {
   const m = models.get(s.model)
   if (!m) return [{ field: 'model', reason: `Máy chủ SanoVids chưa mở model ${MODELS[s.model as ModelId]?.name ?? s.model}.` }]
   const out: SettingsIssue[] = []
@@ -150,8 +212,14 @@ export function sanoIssues(models: Map<string, SanoModel>, s: Pick<VideoSettings
   if (!m.resolutions.includes(s.resolution)) out.push({ field: 'resolution', reason: `${m.label} trên SANO không chạy ${s.resolution} (có: ${m.resolutions.join(', ')}).` })
   if (!m.ratios.includes(s.ratio)) out.push({ field: 'ratio', reason: `${m.label} trên SANO không chạy tỉ lệ ${s.ratio} (có: ${m.ratios.join(', ')}).` })
   if (refs !== undefined && refs > m.maxRefs) out.push({ field: 'model', reason: `${m.label} trên SANO nhận tối đa ${m.maxRefs} ảnh tham chiếu (đang có ${refs}).` })
+  if (requirePrice && !out.length && sanoPrice(models, s, refs) === null) {
+    out.push({ field: 'duration', reason: `Máy chủ SanoVids chưa có giá token cho ${m.label} ${s.resolution} ${s.duration} giây${(refs ?? 0) > 0 ? ' có ảnh tham chiếu' : ''}.` })
+  }
   return out
 }
+
+/** Before /capabilities was read: no refusal yet, and no price (never SanoVids' table — SANO prices in tokens). */
+const SANO_NO_CAPS: SettingsLimits = Object.freeze({ source: 'none' as const, firm: false, issues: () => [], price: () => NaN })
 
 /** Base64 of a blob, in pieces (String.fromCharCode cannot take a whole picture at once). */
 async function base64(blob: Blob): Promise<string> {
@@ -214,7 +282,7 @@ function uncertainError(why: string): ProviderError {
 export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayProvider {
   const now = deps.now ?? Date.now
   const accountOf = deps.accountOf ?? tokenAccount
-  let caps: { models: Map<string, SanoModel>; at: number; firm: SettingsLimits; stale: SettingsLimits } | null = null
+  let caps: { models: Map<string, SanoModel>; at: number; firm: SettingsLimits; stale: SettingsLimits; balance: SanoBalance | null } | null = null
   let reading: Promise<Map<string, SanoModel>> | null = null
   let lastAttempt: LimitsInfo['lastAttempt'] = null
   let mode: SanoMode | null = null
@@ -352,9 +420,12 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
         if (!Array.isArray(body?.models)) throw new ProviderError('server', 'Máy chủ SanoVids trả về danh sách model không đọc được.')
         const models = parseCapabilities(body)
         mode = modeOf(body)
+        const balance = parseBalance(body)
         const at = now()
-        const issues = (s: VideoSettings, refs?: number) => sanoIssues(models, s, refs)
-        caps = { models, at, firm: { source: 'server', firm: true, issues }, stale: { source: 'server', firm: false, issues } }
+        const requirePrice = !!balance && mode !== 'simulator'
+        const issues = (s: VideoSettings, refs?: number) => sanoIssues(models, s, refs, requirePrice)
+        const price = (s: VideoSettings, refs?: number) => sanoPrice(models, s, refs) ?? NaN
+        caps = { models, at, firm: { source: 'server', firm: true, issues, price }, stale: { source: 'server', firm: false, issues, price }, balance }
         lastAttempt = { at, result: 'read' }
         return models
       } catch (e) {
@@ -369,7 +440,10 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
     return reading
   }
 
-  const job = (id: string, b: Record<string, unknown> | null) => (modeOf(b) === 'simulator' ? { remoteId: id, simulated: true } : { remoteId: id })
+  const job = (id: string, b: Record<string, unknown> | null): SubmittedJob => {
+    const tokens = tokenAmounts(b?.tokens)
+    return { remoteId: id, ...(modeOf(b) === 'simulator' ? { simulated: true } : {}), ...(tokens ? { tokens } : {}) }
+  }
 
   /** Recovery needs the old key and account only; current upload data and model limits cannot disprove an old job. */
   async function recover(req: JobRequest, want = wanted()) {
@@ -442,7 +516,9 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
       }
       const refs = await refsOf(req)
       const models = freshCaps() ?? (await readCaps())
-      const refused = sanoIssues(models, req, refs.length)[0]
+      // an expectSimulated take is refused by SANO unless it still runs its simulator (nothing billed): no price needed
+      const requirePrice = !!caps?.balance && mode !== 'simulator' && !req.expectSimulated
+      const refused = sanoIssues(models, req, refs.length, requirePrice)[0]
       if (refused) throw new ProviderError('refused', refused.reason)
       // Only a confirmed recovery 404 reaches this point on an unknown retry; preserve the same idempotency key.
       const body = JSON.stringify({
@@ -474,11 +550,15 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
         if (state) states.set(b.id, state)
         // 202 = made just now, so its mode is what SANO runs now (the Run dialog says it); 200 is an older job of this key
         const m = modeOf(b)
-        if (res.status === 202 && m && m !== mode) {
-          mode = m
+        const made = job(b.id, b)
+        // 202 = withheld just now too: the cached wallet counts it at once (store/runs counts only takes not sent yet)
+        const withheld = res.status === 202 && caps?.balance ? (made.tokens?.withheld ?? 0) : 0
+        if (caps?.balance && withheld) caps.balance = { ...caps.balance, withheld: caps.balance.withheld + withheld }
+        if (res.status === 202 && ((m && m !== mode) || withheld)) {
+          if (m) mode = m
           deps.onLimitsChange?.()
         }
-        return job(b.id, b)
+        return made
       }
       if (res.status === 409) {
         // expectMode refused: SANO runs `mode` now and created nothing; another 409 (key reused) is SANO's own refusal below
@@ -500,6 +580,8 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
     mayHaveSent: (key) => sent.has(key),
 
     mode: () => mode,
+
+    balance: () => (caps ? caps.balance : undefined),
 
     tokenState,
 
@@ -536,7 +618,8 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
             states.set(id, state)
             const progress = typeof b?.progress === 'number' ? { progress: b.progress } : {}
             const error = state === 'failed' ? { error: typeof b?.error === 'string' && b.error.trim() ? b.error.trim() : 'Máy chủ SanoVids báo job lỗi.' } : {}
-            return { remoteId: id, state, ...progress, ...error }
+            const tokens = tokenAmounts(b?.tokens)
+            return { remoteId: id, state, ...progress, ...error, ...(tokens ? { tokens } : {}) }
           } catch (e) {
             if ((e as ProviderError).code === 'deferred') return null // no usable token / another account: no news, no back-off
             failure = e
@@ -629,7 +712,7 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
     },
 
     settingsLimits() {
-      if (!caps) return NO_LIMITS
+      if (!caps) return SANO_NO_CAPS
       return now() - caps.at < CAPS_TTL_MS ? caps.firm : caps.stale
     },
 

@@ -7,7 +7,21 @@ import { applyDevAccessState, bareState } from '../devAccess'
 import { sanoGatewayAvailable } from '../sano'
 import { stubInsideSano } from './insideSano'
 import { accountKey } from '../canvasapp/adapter'
-import { createSanoGatewayProvider, DOWNLOAD_MS, REQUEST_MS, SANO_LOGIN_TEXT, SANO_NOW_LIVE, SANO_OTHER_ACCOUNT, SANO_UNAVAILABLE, TOKEN_RECHECK_MS, tokenAccount, type SanoGatewayDeps } from '../sano/gateway'
+import {
+  createSanoGatewayProvider,
+  DOWNLOAD_MS,
+  parseBalance,
+  parseCapabilities,
+  REQUEST_MS,
+  SANO_LOGIN_TEXT,
+  SANO_NOW_LIVE,
+  SANO_OTHER_ACCOUNT,
+  SANO_UNAVAILABLE,
+  sanoPrice,
+  TOKEN_RECHECK_MS,
+  tokenAccount,
+  type SanoGatewayDeps,
+} from '../sano/gateway'
 import { jwt } from './insideSano'
 import { isResultTooLarge, isSubmitUncertain, ProviderError, type JobRequest } from '../types'
 
@@ -568,5 +582,78 @@ describe('sano-gateway in the registry', () => {
     // no canvasapp account in SANO: the canvasapp gateway stands in (no bridge on the web)
     expect(activeGateway().id).toBe('canvasapp')
     expect(activeGateway().bridge()).toBeNull()
+  })
+})
+
+describe("sano-gateway: SANO's 即梦 token prices, wallet and job tokens", () => {
+  const jimeng = {
+    id: 'jimeng_2_5',
+    label: 'Seedance 2.5 (即梦)',
+    ratios: ['16:9'],
+    resolutions: ['720p', '4k'],
+    durations: [5],
+    maxRefs: 30,
+    prices: [
+      { resolution: '720p', duration: 5, refs: false, tokens: 326500 },
+      { resolution: '720p', duration: 5, refs: true, tokens: 400000 },
+      { resolution: '4k', duration: 5, refs: false, tokens: -1 }, // malformed: dropped
+      { bad: true },
+    ],
+  }
+  const wallet = { tokens: 10_000_000, withheld: 500_000, vndPerMillion: 100_000 }
+  const s720 = { model: 'jimeng_2_5', mode: 't2v', duration: 5, resolution: '720p', ratio: '16:9' } as const
+  const s4k = { ...s720, resolution: '4k' }
+  function server(body: Record<string, unknown>) {
+    return vi.fn(async (url: string, init: RequestInit): Promise<Response> => {
+      if (url.endsWith('/capabilities')) return json(200, body)
+      if (url === '/api/video/jobs' && init.method === 'POST') return json(202, { id: 'job_1', status: 'queued', mode: body.mode, tokens: { withheld: 326500 } })
+      return json(200, { id: 'job_1', status: 'done', mode: body.mode, tokens: { withheld: 326500, charged: 300000 } })
+    })
+  }
+  const provider = (body: Record<string, unknown>) => {
+    const fetch = server(body)
+    return { fetch, p: createSanoGatewayProvider({ fetch, token: async () => 'tok', available: () => true, getBlob: async () => null }) }
+  }
+
+  it('parses prices and the wallet (a trust boundary); the price with reference images apart', () => {
+    const models = parseCapabilities({ models: [jimeng] })
+    expect(models.get('jimeng_2_5')?.prices).toHaveLength(2)
+    expect(sanoPrice(models, s720)).toBe(326500)
+    expect(sanoPrice(models, s720, 2)).toBe(400000)
+    expect(sanoPrice(models, s4k)).toBeNull()
+    expect(parseBalance({ balance: wallet })).toEqual(wallet)
+    expect(parseBalance({ balance: { tokens: 5, withheld: 0, vndPerMillion: 0 } })).toEqual({ tokens: 5, withheld: 0 })
+    for (const balance of [undefined, null, { tokens: -1, withheld: 0 }, { tokens: 5 }, { tokens: '5', withheld: 0 }]) expect(parseBalance({ balance })).toBeNull()
+  })
+
+  it('live with a wallet: SANO prices only (no price = NaN, refused), the wallet, the tokens of a job', async () => {
+    const { fetch, p } = provider({ mode: 'live', models: [jimeng], balance: wallet })
+    expect(p.settingsLimits()).toMatchObject({ source: 'none' })
+    expect(p.settingsLimits().price?.(s720)).toBeNaN() // never SanoVids' table before the read
+    expect(p.balance()).toBeUndefined()
+    expect(await p.refreshLimits({ force: true })).toBe('read')
+    const limits = p.settingsLimits()
+    expect(limits.price?.(s720)).toBe(326500)
+    expect(limits.price?.(s4k)).toBeNaN()
+    expect(limits.issues(s4k)).toEqual([{ field: 'duration', reason: 'Máy chủ SanoVids chưa có giá token cho Seedance 2.5 (即梦) 4k 5 giây.' }])
+    expect(limits.issues(s720)).toEqual([])
+    expect(p.balance()).toEqual(wallet)
+    // no price: refused before anything is sent
+    await expect(p.submit(req({ ...s4k, key: 'take_4k', prompt: 'x', rawPrompt: 'x' }))).rejects.toMatchObject({ code: 'refused' })
+    expect(fetch.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(0)
+    // a new job: its withheld tokens, counted in the cached wallet at once
+    expect(await p.submit(req({ ...s720, prompt: 'x', rawPrompt: 'x' }))).toEqual({ remoteId: 'job_1', tokens: { withheld: 326500 } })
+    expect(p.balance()).toEqual({ ...wallet, withheld: 826500 })
+    expect(await p.poll(['job_1'])).toEqual([{ remoteId: 'job_1', state: 'completed', tokens: { withheld: 326500, charged: 300000 } }])
+  })
+
+  it('no wallet (simulator, Ark): nothing checked, no price required', async () => {
+    for (const body of [{ mode: 'simulator', models: [jimeng], balance: wallet }, { mode: 'live', models: [jimeng] }]) {
+      const { p } = provider(body)
+      await p.refreshLimits({ force: true })
+      expect(p.settingsLimits().issues(s4k)).toEqual([])
+      expect(p.settingsLimits().price?.(s4k)).toBeNaN()
+      expect(p.balance()).toEqual(body.balance ?? null)
+    }
   })
 })

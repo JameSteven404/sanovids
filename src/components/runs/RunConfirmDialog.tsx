@@ -4,8 +4,9 @@ import { openDevPanel, runNow } from '../../actions'
 import { compileScene, sceneCode } from '../../core/compile'
 import { MODELS, settingsLabel } from '../../core/models'
 import type { Asset, Scene } from '../../core/types'
-import { devAllowed, PROVIDER_LABEL, providerOf, sanoGatewayProvider } from '../../providers'
+import { devAllowed, PROVIDER_LABEL, providerOf, refreshProviderLimits, sanoGatewayProvider } from '../../providers'
 import { limitsSite } from '../../providers/limits'
+import { tokenMillions, tokenShare, tokenVnd } from '../../lib/credits'
 import {
   CREDIT_HINT,
   creditUnitLabel,
@@ -18,7 +19,7 @@ import {
   type CreditInfo,
 } from '../../store/credits'
 import { useProject } from '../../store/project'
-import { checkTakesKey, useRuns, type SceneRunCheck } from '../../store/runs'
+import { checkTakesKey, sanoPendingTokens, sanoRunWallet, sanoShortText, useRuns, type SceneRunCheck } from '../../store/runs'
 import { useUI } from '../../store/ui'
 import { AssetAvatar } from '../common/Media'
 import { Modal } from '../common/Modal'
@@ -106,6 +107,12 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
   // SANO's simulator: a sample clip, nothing billed — the amounts below are shown struck, never as the run's cost
   const free = sanoMode === 'simulator'
   const sanoSays = sanoMode === 'live' ? 'video thật, chi phí do máy chủ quản lý' : sanoMode === 'simulator' ? 'Giả lập — clip mẫu, không phát sinh phí' : 'Máy chủ SanoVids chưa báo chế độ chạy'
+  // SANO's 即梦 wallet and prices: read afresh on open (one GET — the balance must be today's, not 10 minutes old)
+  useEffect(() => {
+    if (sano) void refreshProviderLimits('sano-gateway', { force: true })
+  }, [sano])
+  // null = nothing to check (simulator, no wallet: Ark); undefined = not read yet (blocks until it is)
+  const wallet = sano ? sanoRunWallet() : null
 
   // Development mode locked: a scene that had simulated (DEV) takes now runs for real — say so next to the cost.
   const hadDevTakes = useMemo(() => {
@@ -135,7 +142,12 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
   const total = runnable.reduce((t, r) => t + r.check.cost, 0)
   // Only the old demo spent the local demo credits (store/runs enqueue): dev / canvasapp are never blocked here.
   const preview = runCostPreview(kind, total, info.balance)
-  const short = preview.short
+  // SANO's wallet: never above what is available minus takes queued here not taken by SANO yet (store/runs enqueue)
+  const pending = wallet ? sanoPendingTokens(takes) : 0
+  const available = wallet ? wallet.tokens - wallet.withheld : null
+  const left = wallet === null ? null : available === null ? NaN : available - pending
+  const tokensShort = left !== null && !(total <= left)
+  const short = preview.short || tokensShort
   const canRun = runnable.length > 0 && !short
   const selectable = shown.filter((r) => r.check.ok)
   const allChecked = selectable.length > 0 && selectable.every((r) => !excluded.has(r.scene.id))
@@ -170,7 +182,9 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
       footer={
         <>
           <div className="rq-foot-info">
-            {sano ? (
+            {wallet !== null ? (
+              <TokenFooter total={total} left={left!} short={tokensShort} />
+            ) : sano ? (
               <span className="rq-balance real">
                 <Cloud size={14} /> Tạo video qua máy chủ SanoVids · {sanoSays}
               </span>
@@ -190,19 +204,21 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
             title={
               !runnable.length
                 ? 'Không có cảnh nào chạy được'
-                : short
-                  ? 'Không đủ credit demo'
-                  : dev
-                    ? 'Gửi sang canvasapp giả lập (chế độ Phát triển) — trừ credit dev khi máy chủ giả lập nhận job (không phải tiền thật)'
-                    : demo
-                      ? 'Gửi vào hàng đợi (demo cũ — credit giả lập)'
-                      : sano
-                        ? `Tạo video qua máy chủ SanoVids — ${sanoSays}`
-                        : 'Gửi sang canvasapp.io.vn — trừ credit canvasapp (tiền thật) khi job được nhận'
+                : tokensShort
+                  ? sanoShortText(total, left!)
+                  : short
+                    ? 'Không đủ credit demo'
+                    : dev
+                      ? 'Gửi sang canvasapp giả lập (chế độ Phát triển) — trừ credit dev khi máy chủ giả lập nhận job (không phải tiền thật)'
+                      : demo
+                        ? 'Gửi vào hàng đợi (demo cũ — credit giả lập)'
+                        : sano
+                          ? `Tạo video qua máy chủ SanoVids — ${sanoSays}`
+                          : 'Gửi sang canvasapp.io.vn — trừ credit canvasapp (tiền thật) khi job được nhận'
             }
           >
             <Play size={14} fill="currentColor" />
-            Chạy {runnable.length} cảnh · {free ? 'không phát sinh phí' : formatCredits(total, kind)}
+            Chạy {runnable.length} cảnh{free ? ' · không phát sinh phí' : Number.isFinite(total) ? ` · ${formatCredits(total, kind)}` : ''}
           </button>
         </>
       }
@@ -213,12 +229,32 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
           <b className="mono">{runnable.length}</b>
           <small>trên {shown.length} cảnh</small>
         </div>
-        <div className={`rq-stat${sim || free ? '' : ' real'}`} title={CREDIT_HINT[kind] ?? undefined}>
-          <span>Chi phí</span>
-          <b className="mono">{sim ? formatCreditNumber(total) : free ? <s>{`≈ ${formatCreditNumber(total)}`}</s> : `≈ ${formatCreditNumber(total)}`}</b>
-          <small>{sim ? `${unit} · giả lập` : free ? 'giả lập · không phát sinh phí' : sano ? `${unit} · ước tính` : `${unit} canvasapp · ≈ ${formatVnd(total)}`}</small>
-        </div>
-        {sano ? null : demo ? (
+        {sano ? (
+          <div className={`rq-stat${free ? '' : ' real'}`} title="Giá token 即梦 theo bảng giá máy chủ SanoVids — giữ khi máy chủ nhận job, trừ thật khi video xong">
+            <span>Chi phí</span>
+            <b className="mono">{free ? <s>{formatCreditNumber(total, kind)}</s> : formatCreditNumber(total, kind)}</b>
+            <small>{free ? 'giả lập · không phát sinh phí' : tokenCostNote(total, available, wallet)}</small>
+          </div>
+        ) : (
+          <div className={`rq-stat${sim ? '' : ' real'}`} title={CREDIT_HINT[kind] ?? undefined}>
+            <span>Chi phí</span>
+            <b className="mono">{sim ? formatCreditNumber(total) : `≈ ${formatCreditNumber(total)}`}</b>
+            <small>{sim ? `${unit} · giả lập` : `${unit} canvasapp · ≈ ${formatVnd(total)}`}</small>
+          </div>
+        )}
+        {wallet !== null ? (
+          <div className={`rq-stat real${tokensShort ? ' short' : ''}`} title="Số dư token 即梦 của máy chủ SanoVids, trừ phần máy chủ đang giữ cho job chưa xong và take đang chờ gửi">
+            <span>Số dư 即梦 sau khi chạy</span>
+            <b className="mono">{left !== null && Number.isFinite(left) && Number.isFinite(total) ? formatCredits(left - total, kind) : '—'}</b>
+            <small>
+              {wallet
+                ? `đang có ${formatCredits(available, kind)} · máy chủ giữ ${formatCredits(wallet.withheld, kind)}${pending ? ` · chờ gửi ${formatCredits(pending, kind)}` : ''}`
+                : limitsInfo.reading
+                  ? 'đang đọc số dư 即梦…'
+                  : 'chưa đọc được số dư 即梦'}
+            </small>
+          </div>
+        ) : sano ? null : demo ? (
           <div className={`rq-stat${short ? ' short' : ''}`} title={CREDIT_HINT.demo ?? undefined}>
             <span>Số dư demo sau khi chạy</span>
             <b className="mono">{formatCreditNumber(preview.after)}</b>
@@ -294,8 +330,8 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
                 <th>Cấu hình</th>
                 <th title="Ảnh tham chiếu (@image_N)">Ảnh</th>
                 <th>Cảnh báo</th>
-                <th className="num" title={sim ? `${unit} (giả lập, không phải tiền thật)` : sano ? `Credit (ước tính)${sanoMode === 'live' ? ' — chi phí thật do máy chủ tính' : ''}` : 'Credit canvasapp (ước tính, tiền thật)'}>
-                  Credit
+                <th className="num" title={sim ? `${unit} (giả lập, không phải tiền thật)` : sano ? 'Token 即梦 theo bảng giá máy chủ SanoVids' : 'Credit canvasapp (ước tính, tiền thật)'}>
+                  {sano ? 'Token' : 'Credit'}
                 </th>
                 <th>Trạng thái</th>
               </tr>
@@ -308,6 +344,7 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
                   stat={stats.get(r.scene.id)}
                   included={r.check.ok && !excluded.has(r.scene.id)}
                   onToggle={() => toggle(r.scene.id)}
+                  kind={kind}
                 />
               ))}
             </tbody>
@@ -360,7 +397,7 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
   )
 }
 
-function ConfirmRow({ row, stat, included, onToggle }: { row: Row; stat: TakeStat | undefined; included: boolean; onToggle: () => void }) {
+function ConfirmRow({ row, stat, included, onToggle, kind }: { row: Row; stat: TakeStat | undefined; included: boolean; onToggle: () => void; kind: CreditInfo['kind'] }) {
   const { scene, check, assets, images } = row
   const spec = MODELS[scene.settings.model]
   const warnings = check.warnings
@@ -407,7 +444,7 @@ function ConfirmRow({ row, stat, included, onToggle }: { row: Row; stat: TakeSta
           <span className="faint">—</span>
         )}
       </td>
-      <td className="num mono">{formatCreditNumber(check.cost)}</td>
+      <td className="num mono">{formatCreditNumber(check.cost, kind)}</td>
       <td className="rq-cell-status">
         {!check.ok ? (
           <span className="rq-skip" title={`Bỏ qua: ${check.reason}`}>
@@ -485,6 +522,27 @@ function CreditSourceBadge({ kind, sano }: { kind: CreditInfo['kind']; sano: boo
       <Wallet size={12} />
       Trả bằng credit canvasapp · tiền thật
     </span>
+  )
+}
+
+/** Under SANO's cost: "≈ 0,33 triệu token · 3,3% số dư · ≈ 32.650đ" (what is known of it). */
+function tokenCostNote(total: number, available: number | null, wallet: ReturnType<typeof sanoRunWallet>): string {
+  if (!Number.isFinite(total)) return 'token · máy chủ chưa có giá cho cảnh đã chọn'
+  return [tokenMillions(total), tokenShare(total, available), tokenVnd(total, wallet?.vndPerMillion)].filter(Boolean).join(' · ')
+}
+
+/** Footer for SANO's 即梦 wallet: what is available → what is left after the run, and why it cannot run. */
+function TokenFooter({ total, left, short }: { total: number; left: number; short: boolean }) {
+  const after = Number.isFinite(left) && Number.isFinite(total) ? left - total : null
+  return (
+    <>
+      <span className={`rq-balance real${short ? ' short' : ''}`} title="Token 即梦 của máy chủ SanoVids — máy chủ giữ khi nhận job, trừ thật khi video xong (job lỗi không bị trừ)">
+        <Wallet size={14} />
+        即梦 <b className="mono">{formatCreditNumber(Number.isFinite(left) ? left : null, 'sano')}</b> → <b className="mono">{formatCredits(after, 'sano')}</b>
+        <span className="rq-balance-note">· giữ khi máy chủ nhận job, trừ thật khi video xong</span>
+      </span>
+      {short && <span className="rq-short">{sanoShortText(total, left)}</span>}
+    </>
   )
 }
 

@@ -1,7 +1,7 @@
 // Inside the SANO app ('sano-gateway'): what SanoVids shows names the SANO server, never canvasapp — the Run dialog,
 // the empty inspector's footer, the cost tooltip and the engine's "không rõ đã gửi" error. Rendered server-side (no
 // DOM, no effects), against the real stores.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 vi.mock('../../../lib/imageStore', () => ({
   putBlob: vi.fn(async () => 'x'),
@@ -120,6 +120,30 @@ describe('SANO wording', () => {
     expect(html).not.toContain('Số dư')
   })
 
+  it("Run dialog with SANO's 即梦 wallet: the balance, this run's price in tokens, the balance after — blocked above it", async () => {
+    const NB = ' '
+    const priced = { ...model(4), prices: [{ resolution: '1080p', duration: 15, refs: false, tokens: 326500 }] }
+    await sanoAnswers({ mode: 'live', models: [priced], balance: { tokens: 10_500_000, withheld: 500_000, vndPerMillion: 100_000 } })
+    // a server render reads the store's initial state: the project with the scene
+    const initial = useProject.getInitialState()
+    const { project } = initial
+    initial.project = useProject.getState().project
+    onTestFinished(() => void (initial.project = project))
+    const html = renderToStaticMarkup(createElement(RunConfirmDialog, { sceneIds: ['s1'] }))
+    expect(html).toContain(`Chạy 1 cảnh · 326${NB}500 token`)
+    expect(html).toContain('≈ 0,33 triệu token · 3,3% số dư · ≈ 32.650đ')
+    expect(html).toContain('Số dư 即梦 sau khi chạy')
+    expect(html).toContain(`9${NB}673${NB}500 token`)
+    expect(html).toContain(`đang có 10${NB}000${NB}000 token · máy chủ giữ 500${NB}000 token`)
+    expect(html).not.toMatch(/\d\.\d{3}(\.\d{3})* token/) // never '.' between thousands of tokens
+    expect(html).not.toMatch(/class="btn btn-primary" disabled=""/)
+
+    await sanoAnswers({ mode: 'live', models: [priced], balance: { tokens: 300_000, withheld: 0 } })
+    const short = renderToStaticMarkup(createElement(RunConfirmDialog, { sceneIds: ['s1'] }))
+    expect(short).toContain(`Không đủ token 即梦: cần 326${NB}500 token, còn 300${NB}000 token.`)
+    expect(short).toMatch(/class="btn btn-primary" disabled=""/)
+  })
+
   it("run check: a scene over SANO's advertised maxRefs is refused before it is queued", async () => {
     await sanoAnswers({ mode: 'live', models: [model(1)] })
     const asset = (id: string) => ({ id, kind: 'character' as const, name: id, tag: id, description: '', imageIds: [`img_${id}`], color: '#fff', position: null })
@@ -142,7 +166,7 @@ describe('SANO wording', () => {
   })
 
   it('cost tooltip', () => {
-    expect(costTitle(20, 'canvasapp', 'Mỗi lần chạy · ')).toBe('Mỗi lần chạy · ≈ 20 credit\nƯớc tính — chi phí thật do máy chủ SanoVids tính')
+    expect(costTitle(20, 'sano', 'Mỗi lần chạy · ')).toBe('Mỗi lần chạy · 20 token\nGiá token 即梦 theo bảng giá máy chủ SanoVids — giữ khi gửi, trừ thật khi video xong')
   })
 
   it('engine: a lost SANO submit says to retry the same take, and is still recognised as uncertain', () => {
@@ -200,7 +224,7 @@ describe('SANO wording', () => {
     } finally {
       useRuns.setState({ enqueue })
     }
-    expect(useUI.getState().toasts.at(-1)?.text).toBe('Đã gửi 1 cảnh vào hàng đợi · ≈ 20 credit · chi phí do máy chủ quản lý')
+    expect(useUI.getState().toasts.at(-1)?.text).toBe('Đã gửi 1 cảnh vào hàng đợi · giữ 20 token khi máy chủ nhận job, trừ thật khi video xong')
     for (const text of [
       downloadFailedError('HTTP 500', 'sano-gateway'),
       maybeBilledRunWarning('S01', 'sano-gateway', true),

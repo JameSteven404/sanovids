@@ -57,11 +57,11 @@ describe('takeCostLine / takeCostLabel — a take sent through the SANO gateway'
     getProvider('sano-gateway').reset?.() // forgets the unsigned look (its next look reads the token)
     // once the token was read (its account known): another SANO account's take waits, an own one goes
     await vi.waitFor(() => expect(takeCostLine({ ...queued, account: 'another' }).note).toBe(SANO_OTHER_ACCOUNT_WAIT))
-    expect(takeCostLine(queued).note).toBe('credit SanoVids · trừ trên máy chủ SanoVids khi job được nhận')
+    expect(takeCostLine(queued).note).toBe('token 即梦 · máy chủ giữ khi nhận job, trừ thật khi video xong')
     getProvider('sano-gateway').reset?.()
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
-    expect(takeCostLabel(take({ provider: 'sano-gateway' }))).toBe('20 credit SanoVids')
+    expect(takeCostLabel(take({ provider: 'sano-gateway' }))).toBe('20 token')
     for (const status of ['completed', 'failed', 'cancelled', 'queued'] as const) {
       expect(takeCostLine(take({ provider: 'sano-gateway', remoteId: 'job_1', status })).note).not.toContain('canvasapp')
     }
@@ -75,13 +75,13 @@ describe('takeCostLine / takeCostLabel — a take sent through the SANO gateway'
       struck: false,
     })
     expect(takeCostLine({ ...take({ provider: 'sano-gateway', status: 'queued' }), submitUnknown: true }).note).toBe(
-      'Máy chủ SanoVids chỉ dùng được khi mở SanoVids bên trên web SanoVids · credit SanoVids · lần gửi trước không rõ đã bị trừ chưa — SanoVids tìm job cũ trước khi gửi lại',
+      'Máy chủ SanoVids chỉ dùng được khi mở SanoVids bên trên web SanoVids · token 即梦 · lần gửi trước không rõ đã bị trừ chưa — SanoVids tìm job cũ trước khi gửi lại',
     )
   })
 
   it("a take of SANO's simulator is shown unbilled, never paid", () => {
     const sim = takeCostLine({ ...take({ provider: 'sano-gateway', remoteId: 'job_1' }), simulated: true })
-    expect(sim).toMatchObject({ amount: '≈ 20 credit', note: 'giả lập — clip mẫu, không phát sinh phí', struck: true })
+    expect(sim).toMatchObject({ amount: '20 token', note: 'giả lập — clip mẫu, không phát sinh phí', struck: true })
     // queued under the simulator, not sent yet: unbilled too (SANO refuses it once it runs live), still saying why it waits
     expect(takeCostLine({ ...take({ provider: 'sano-gateway', status: 'queued' }), expectSimulated: true })).toMatchObject({
       note: 'Máy chủ SanoVids chỉ dùng được khi mở SanoVids bên trên web SanoVids · giả lập — clip mẫu, không phát sinh phí',
@@ -94,6 +94,20 @@ describe('takeCostLine / takeCostLabel — a take sent through the SANO gateway'
         struck: true,
       })
     }
+  })
+
+  it("SANO's 即梦 wallet: withheld while the job runs, then the final charge (0 = nothing taken)", () => {
+    const NB = '\u00a0'
+    const sent = (status: Take['status'], tokens: Take['tokens']) => takeCostLine({ ...take({ provider: 'sano-gateway', remoteId: 'job_1', status, cost: 326500 }), tokens })
+    // (outside SANO here: a running take also says why it waits, before what SANO holds)
+    expect(sent('processing', { withheld: 326500 })).toMatchObject({ amount: `326${NB}500 token`, note: expect.stringContaining(`· đang giữ 326${NB}500 token — trừ thật khi video xong`), struck: false })
+    expect(sent('completed', { withheld: 326500, charged: 300000 })).toMatchObject({ amount: `300${NB}000 token`, note: 'máy chủ đã trừ', struck: false })
+    expect(sent('failed', { withheld: 326500, charged: 0 })).toMatchObject({ amount: `326${NB}500 token`, note: 'không bị trừ token — máy chủ trả lại phần đã giữ', struck: true })
+    // cancelled here while SANO held tokens (polling stopped): never "đang giữ" forever
+    expect(sent('cancelled', { withheld: 326500 }).note).toBe(`máy chủ đã giữ 326${NB}500 token, chưa báo số trừ thật — kiểm tra trên web SanoVids`)
+    // the queue row / take strip amount: the charge, else what is withheld, else the quote
+    expect(takeCostLabel({ provider: 'sano-gateway', cost: 326500, tokens: { withheld: 326500, charged: 300000 } })).toBe(`300${NB}000 token`)
+    expect(takeCostLine(take({ provider: 'sano-gateway', status: 'failed', cost: 326500 })).note).toBe('máy chủ SanoVids không nhận job — không bị trừ token')
   })
 
   it.each(['completed', 'failed', 'cancelled', 'processing', 'queued'] as const)('SANO %s: a job id and the local demo charge flag are not a fee receipt', (status) => {

@@ -18,7 +18,7 @@ export const takeCreditKind = (t: Pick<Take, 'provider'>): CreditKind => creditK
  * "20 credit dev" | "20 credit demo" | "20 credit canvasapp" — a take's cost naming its wallet (tooltips, toasts).
  * "—" when it is not known (an imported take whose resolution / duration canvasapp did not say); "≈ …" on a guess.
  */
-export function takeCostLabel(t: Pick<Take, 'provider' | 'cost'> & Partial<Pick<Take, 'imported' | 'foreignProvider'>>): string {
+export function takeCostLabel(t: Pick<Take, 'provider' | 'cost'> & Partial<Pick<Take, 'imported' | 'foreignProvider' | 'tokens'>>): string {
   const kind = takeCreditKind(t)
   const amount = formatCredits(takeCostKnown(t), kind)
   const site = providerOf(t) === 'sano-gateway' ? 'SanoVids' : 'canvasapp'
@@ -40,10 +40,12 @@ export interface GatewayWords {
   paidNote: string
   /** The site by name: "canvasapp" | "canvasapp giả lập". */
   siteName: string
+  /** What is (not) taken, in "không bị trừ …": "credit" | "token". */
+  unit: string
 }
 
 export const GATEWAY_WORDS: Record<'canvasapp' | 'dev', GatewayWords> = {
-  canvasapp: { credit: 'credit canvasapp', site: 'canvasapp', check: 'kiểm tra trên canvasapp.io.vn', approx: true, paidNote: '', siteName: 'canvasapp' },
+  canvasapp: { credit: 'credit canvasapp', site: 'canvasapp', check: 'kiểm tra trên canvasapp.io.vn', approx: true, paidNote: '', siteName: 'canvasapp', unit: 'credit' },
   dev: {
     credit: 'credit dev',
     site: 'máy chủ giả lập',
@@ -51,17 +53,19 @@ export const GATEWAY_WORDS: Record<'canvasapp' | 'dev', GatewayWords> = {
     approx: false,
     paidNote: ' (giả lập, không phải tiền thật)',
     siteName: 'canvasapp giả lập',
+    unit: 'credit',
   },
 }
 
-/** A take sent through the SANO app's gateway: SANO accepts and bills the job, never canvasapp. */
+/** A take sent through the SANO app's gateway: SANO prices it in 即梦 tokens, withholds them, then charges — never canvasapp. */
 export const SANO_WORDS: GatewayWords = {
-  credit: 'credit SanoVids',
+  credit: 'token 即梦',
   site: 'máy chủ SanoVids',
   check: 'kiểm tra trên web SanoVids',
-  approx: true,
+  approx: false,
   paidNote: ' · chi phí do máy chủ quản lý',
   siteName: 'SanoVids',
+  unit: 'token',
 }
 
 /** What SANO said it runs (sanoGatewayProvider().mode()), in the notes on new SANO takes: real costs only when 'live'. */
@@ -84,7 +88,7 @@ export interface TakeCostLine {
 }
 
 type CostTake = Pick<Take, 'provider' | 'charged' | 'cost' | 'status' | 'remoteId' | 'error'> &
-  Partial<Pick<Take, 'startedAt' | 'submitUnknown' | 'imported' | 'foreignProvider' | 'foreignCharged' | 'foreignStatus' | 'simulated' | 'expectSimulated' | 'account'>>
+  Partial<Pick<Take, 'startedAt' | 'submitUnknown' | 'imported' | 'foreignProvider' | 'foreignCharged' | 'foreignStatus' | 'simulated' | 'expectSimulated' | 'account' | 'tokens'>>
 
 /** Take viewer "Chi phí" line: the amount and which credits paid it (take.provider / take.charged / remoteId). */
 export function takeCostLine(t: CostTake): TakeCostLine {
@@ -97,7 +101,8 @@ export function takeCostLine(t: CostTake): TakeCostLine {
     if (ended) return { kind, amount, note: 'đã trả bằng credit demo · đã hoàn lại', struck: true }
     return { kind, amount, note: 'đã trả bằng credit demo (giả lập, không phải tiền thật)', struck: false }
   }
-  const w = providerOf(t) === 'sano-gateway' ? SANO_WORDS : GATEWAY_WORDS[kind]
+  const sano = providerOf(t) === 'sano-gateway'
+  const w = sano ? SANO_WORDS : GATEWAY_WORDS[kind as 'canvasapp' | 'dev']
   if (t.imported) {
     // made on the site, outside SanoVids: paid there when it was made; importing it costs nothing
     const known = formatCredits(takeCostKnown(t), kind)
@@ -120,9 +125,20 @@ export function takeCostLine(t: CostTake): TakeCostLine {
   if (t.expectSimulated && !t.remoteId) {
     return { kind, amount, note: why('giả lập — clip mẫu, không phát sinh phí'), struck: true }
   }
+  // SANO's 即梦 wallet said what it took (Take.tokens): the final charge once the job ended, else what it withholds
+  if (sano && t.tokens?.charged !== undefined) {
+    return t.tokens.charged > 0
+      ? { kind, amount: formatCredits(t.tokens.charged, kind), note: why('máy chủ đã trừ'), struck: false }
+      : { kind, amount: formatCredits(t.tokens.withheld ?? t.cost, kind), note: why('không bị trừ token — máy chủ trả lại phần đã giữ'), struck: true }
+  }
+  if (sano && t.tokens?.withheld !== undefined) {
+    const held = formatCredits(t.tokens.withheld, kind)
+    const live = t.status === 'queued' || t.status === 'processing'
+    return { kind, amount: held, note: why(live ? `đang giữ ${held} — trừ thật khi video xong` : `máy chủ đã giữ ${held}, chưa báo số trừ thật — ${w.check}`), struck: false }
+  }
   // SANO returns a job id, not a fee receipt. `charged` is the old local demo-wallet flag, and `cost` is
-  // a canvasapp-table estimate: neither proves a SANO charge (or a refund) for an unmarked job.
-  if (providerOf(t) === 'sano-gateway' && (t.remoteId || t.status === 'completed')) {
+  // a quote at enqueue: neither proves a SANO charge (or a refund) for an unmarked job.
+  if (sano && (t.remoteId || t.status === 'completed')) {
     return { kind, amount: '—', note: why('chi phí chưa được máy chủ xác nhận — kiểm tra trên web SanoVids'), struck: false }
   }
   if (t.remoteId) {
@@ -139,15 +155,15 @@ export function takeCostLine(t: CostTake): TakeCostLine {
   }
   if (isUncertainSubmit(t)) return { kind, amount, note: `${w.credit} · không rõ đã bị trừ chưa — ${w.check}`, struck: false }
   if (t.status === 'queued' || t.status === 'processing') {
-    return { kind, amount, note: waits ?? `${w.credit} · trừ trên ${w.site} khi job được nhận`, struck: false }
+    return { kind, amount, note: waits ?? (sano ? `${w.credit} · máy chủ giữ khi nhận job, trừ thật khi video xong` : `${w.credit} · trừ trên ${w.site} khi job được nhận`), struck: false }
   }
-  if (t.status === 'failed') return { kind, amount, note: `${w.site} không nhận job — không bị trừ credit`, struck: true }
+  if (t.status === 'failed') return { kind, amount, note: `${w.site} không nhận job — không bị trừ ${w.unit}`, struck: true }
   if (t.status === 'cancelled') {
     // Started (startedAt) but no remote id: cancelled while the request was on its way — the site may still have
     // accepted (and billed) it; store/runs then stops it there but never records its id. Never started: not sent.
     return t.startedAt
-      ? { kind, amount, note: `huỷ lúc đang gửi sang ${w.site} — nếu ${w.site} đã nhận job thì có thể đã trừ credit, ${w.check}`, struck: false }
-      : { kind, amount, note: `huỷ trước khi gửi sang ${w.site} — không bị trừ credit`, struck: true }
+      ? { kind, amount, note: `huỷ lúc đang gửi sang ${w.site} — nếu ${w.site} đã nhận job thì có thể đã trừ ${w.unit}, ${w.check}`, struck: false }
+      : { kind, amount, note: `huỷ trước khi gửi sang ${w.site} — không bị trừ ${w.unit}`, struck: true }
   }
   return { kind, amount, note: `đã trả bằng ${w.credit}${w.paidNote}`, struck: false }
 }

@@ -823,7 +823,9 @@ export function runNow(sceneIds: string[]) {
           ? // read in enqueue's tick: the same mode its takes were marked expectSimulated by
             sanoGatewayProvider().mode() === 'simulator'
             ? 'giả lập — clip mẫu, không phát sinh phí'
-            : `≈ ${formatCredits(res.cost, kind)} · chi phí do máy chủ quản lý`
+            : Number.isFinite(res.cost)
+              ? `giữ ${formatCredits(res.cost, kind)} khi máy chủ nhận job, trừ thật khi video xong`
+              : 'chi phí do máy chủ quản lý'
           : `≈ ${formatCredits(res.cost, kind)} canvasapp (trừ khi canvasapp nhận job)`
   toast(`Đã gửi ${res.queued} cảnh vào hàng đợi · ${cost}${res.skipped.length ? ` · bỏ qua ${res.skipped.length}` : ''}`, { tone: 'success' })
   return res

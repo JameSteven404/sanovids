@@ -127,12 +127,17 @@ it('control: cancelling while the first account binding is pending sends no job 
 it('cold initial account is refused without creating an ownerless take; retry after identity arrives works', async()=>{
  p?.reset();useRuns.getState().loadRuns({takes:[],credits:100,spent:0});await flush()
  if(useProject.getState().project.id!==project.id)await switchProject(project.id)
- p=createSanoGatewayProvider({available:()=>true,getBlob:async()=>null,token:()=>new Promise(resolve=>setTimeout(()=>resolve(tokens.A),500)),fetch:async()=>{throw new Error('No job allowed')}})
+ p=createSanoGatewayProvider({available:()=>true,getBlob:async()=>null,token:()=>new Promise(resolve=>setTimeout(()=>resolve(tokens.A),500)),fetch:async(url)=>{
+  if(url.endsWith('/capabilities'))return Response.json({mode:'simulator',models}) // a run needs SANO's wallet read (none in the simulator)
+  throw new Error('No job allowed')
+ }})
  registerProvider(p);useProviderPrefs.setState({provider:'sano-gateway'})
+ const read=p.refreshLimits({force:true}) // waits for the slow token like everything else
  expect(p.account()).toBeNull()
  expect(useRuns.getState().enqueue(['s1'])).toMatchObject({queued:0,error:expect.stringContaining('Đang xác định tài khoản')})
  expect(useRuns.getState().takes).toHaveLength(0)
  await vi.advanceTimersByTimeAsync(600)
+ expect(await read).toBe('read')
  expect(useRuns.getState().enqueue(['s1']).queued).toBe(1)
  const t=useRuns.getState().takes[0];expect(t.account).toBe(accountKey('fixture-A'))
  useRuns.getState().cancel(t.id);await vi.advanceTimersByTimeAsync(600)

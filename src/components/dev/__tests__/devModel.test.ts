@@ -390,6 +390,10 @@ describe('Model (video-profiles): what SanoVids knows of the simulated site', ()
     seedance_2_5: { ...DEV_CONFIG_DEFAULT.models.seedance_2_5, ...patch.seedance_2_5 },
     minimax_h3: { ...DEV_CONFIG_DEFAULT.models.minimax_h3, ...patch.minimax_h3 },
     jimeng_2_5: { ...DEV_CONFIG_DEFAULT.models.jimeng_2_5, ...patch.jimeng_2_5 },
+    jimeng_2_5_flash: { ...DEV_CONFIG_DEFAULT.models.jimeng_2_5_flash, ...patch.jimeng_2_5_flash },
+    jimeng_2_0: { ...DEV_CONFIG_DEFAULT.models.jimeng_2_0, ...patch.jimeng_2_0 },
+    jimeng_2_0_fast: { ...DEV_CONFIG_DEFAULT.models.jimeng_2_0_fast, ...patch.jimeng_2_0_fast },
+    jimeng_2_0_mini: { ...DEV_CONFIG_DEFAULT.models.jimeng_2_0_mini, ...patch.jimeng_2_0_mini },
   })
 
   it('status line for each state', () => {
