@@ -111,7 +111,8 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
   useEffect(() => {
     if (sano) void refreshProviderLimits('sano-gateway', { force: true })
   }, [sano])
-  // null = nothing to check (simulator, no wallet: Ark); undefined = not read yet (blocks until it is)
+  // null = nothing to check (simulator, no wallet: Ark); undefined = unknown — not read yet, being read again (the read
+  // above) or that read failed: blocks until a read ends well (store/runs enqueue checks the same)
   const wallet = sano ? sanoRunWallet() : null
 
   // Development mode locked: a scene that had simulated (DEV) takes now runs for real — say so next to the cost.
@@ -147,6 +148,7 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
   const available = wallet ? wallet.tokens - wallet.withheld : null
   const left = wallet === null ? null : available === null ? NaN : available - pending
   const tokensShort = left !== null && !(total <= left)
+  const tokensWhy = wallet === undefined && limitsInfo.reading ? 'Đang đọc số dư token 即梦…' : sanoShortText(total, left ?? NaN)
   const short = preview.short || tokensShort
   const canRun = runnable.length > 0 && !short
   const selectable = shown.filter((r) => r.check.ok)
@@ -183,7 +185,7 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
         <>
           <div className="rq-foot-info">
             {wallet !== null ? (
-              <TokenFooter total={total} left={left!} short={tokensShort} />
+              <TokenFooter total={total} left={left!} short={tokensShort} why={tokensWhy} />
             ) : sano ? (
               <span className="rq-balance real">
                 <Cloud size={14} /> Tạo video qua máy chủ SanoVids · {sanoSays}
@@ -205,7 +207,7 @@ export function RunConfirmDialog({ sceneIds, follow }: { sceneIds: string[]; fol
               !runnable.length
                 ? 'Không có cảnh nào chạy được'
                 : tokensShort
-                  ? sanoShortText(total, left!)
+                  ? tokensWhy
                   : short
                     ? 'Không đủ credit demo'
                     : dev
@@ -532,7 +534,7 @@ function tokenCostNote(total: number, available: number | null, wallet: ReturnTy
 }
 
 /** Footer for SANO's 即梦 wallet: what is available → what is left after the run, and why it cannot run. */
-function TokenFooter({ total, left, short }: { total: number; left: number; short: boolean }) {
+function TokenFooter({ total, left, short, why }: { total: number; left: number; short: boolean; why: string }) {
   const after = Number.isFinite(left) && Number.isFinite(total) ? left - total : null
   return (
     <>
@@ -541,7 +543,7 @@ function TokenFooter({ total, left, short }: { total: number; left: number; shor
         即梦 <b className="mono">{formatCreditNumber(Number.isFinite(left) ? left : null, 'sano')}</b> → <b className="mono">{formatCredits(after, 'sano')}</b>
         <span className="rq-balance-note">· giữ khi máy chủ nhận job, trừ thật khi video xong</span>
       </span>
-      {short && <span className="rq-short">{sanoShortText(total, left)}</span>}
+      {short && <span className="rq-short">{why}</span>}
     </>
   )
 }

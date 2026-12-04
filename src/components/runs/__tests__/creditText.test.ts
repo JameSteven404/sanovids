@@ -61,7 +61,10 @@ describe('takeCostLine / takeCostLabel — a take sent through the SANO gateway'
     getProvider('sano-gateway').reset?.()
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
-    expect(takeCostLabel(take({ provider: 'sano-gateway' }))).toBe('20 token')
+    expect(takeCostLabel({ ...take({ provider: 'sano-gateway' }), costInTokens: true })).toBe('20 token')
+    // saved by an older build: its cost is a SanoVids credit estimate, never shown as tokens
+    expect(takeCostLabel(take({ provider: 'sano-gateway' }))).toBe('—')
+    expect(takeCostLine(take({ provider: 'sano-gateway', status: 'failed' })).amount).toBe('—')
     for (const status of ['completed', 'failed', 'cancelled', 'queued'] as const) {
       expect(takeCostLine(take({ provider: 'sano-gateway', remoteId: 'job_1', status })).note).not.toContain('canvasapp')
     }
@@ -80,7 +83,7 @@ describe('takeCostLine / takeCostLabel — a take sent through the SANO gateway'
   })
 
   it("a take of SANO's simulator is shown unbilled, never paid", () => {
-    const sim = takeCostLine({ ...take({ provider: 'sano-gateway', remoteId: 'job_1' }), simulated: true })
+    const sim = takeCostLine({ ...take({ provider: 'sano-gateway', remoteId: 'job_1' }), simulated: true, costInTokens: true })
     expect(sim).toMatchObject({ amount: '20 token', note: 'giả lập — clip mẫu, không phát sinh phí', struck: true })
     // queued under the simulator, not sent yet: unbilled too (SANO refuses it once it runs live), still saying why it waits
     expect(takeCostLine({ ...take({ provider: 'sano-gateway', status: 'queued' }), expectSimulated: true })).toMatchObject({

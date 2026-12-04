@@ -47,12 +47,15 @@ export function cleanForeignSettings(raw: unknown, omit: readonly string[] = [])
 export const CONFIG_KEYS = ['mode', 'duration', 'resolution', 'ratio'] as const
 export type ConfigKey = (typeof CONFIG_KEYS)[number]
 
+// The 即梦 models (SANO only) are left out: their 4k / 21:9 must still mark a Seedance / H3 value of a newer build.
+const OFFERING = Object.values(MODELS).filter((m) => !m.id.startsWith('jimeng_'))
+
 /** Every value some model of this build offers, per key (none of these lists ever shrank). */
 const OFFERED: Record<ConfigKey, ReadonlySet<string | number>> = {
-  mode: new Set(Object.values(MODELS).flatMap((m) => m.modes)),
-  duration: new Set(Object.values(MODELS).flatMap((m) => m.durations)),
-  resolution: new Set(Object.values(MODELS).flatMap((m) => m.resolutions)),
-  ratio: new Set(Object.values(MODELS).flatMap((m) => m.ratios)),
+  mode: new Set(OFFERING.flatMap((m) => m.modes)),
+  duration: new Set(OFFERING.flatMap((m) => m.durations)),
+  resolution: new Set(OFFERING.flatMap((m) => m.resolutions)),
+  ratio: new Set(OFFERING.flatMap((m) => m.ratios)),
 }
 
 /**

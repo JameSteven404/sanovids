@@ -226,6 +226,11 @@ export interface Take {
    */
   tokens?: { withheld?: number; charged?: number }
   /**
+   * `cost` is SANO's 即梦 token price (store/runs sets it on 'sano-gateway' takes since SANO priced in tokens). Missing
+   * on such a take: an older build saved a SanoVids credit estimate there — never shown as tokens.
+   */
+  costInTokens?: true
+  /**
    * The provider account (VideoProvider.account: SANO's token sub as a key) its job was sent or looked up under: SANO
    * jobs are per account, so under another one the take waits (store/runs cannotRunHere), never failed or sent again.
    */

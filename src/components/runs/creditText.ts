@@ -18,7 +18,7 @@ export const takeCreditKind = (t: Pick<Take, 'provider'>): CreditKind => creditK
  * "20 credit dev" | "20 credit demo" | "20 credit canvasapp" — a take's cost naming its wallet (tooltips, toasts).
  * "—" when it is not known (an imported take whose resolution / duration canvasapp did not say); "≈ …" on a guess.
  */
-export function takeCostLabel(t: Pick<Take, 'provider' | 'cost'> & Partial<Pick<Take, 'imported' | 'foreignProvider' | 'tokens'>>): string {
+export function takeCostLabel(t: Pick<Take, 'provider' | 'cost'> & Partial<Pick<Take, 'imported' | 'foreignProvider' | 'tokens' | 'costInTokens'>>): string {
   const kind = takeCreditKind(t)
   const amount = formatCredits(takeCostKnown(t), kind)
   const site = providerOf(t) === 'sano-gateway' ? 'SanoVids' : 'canvasapp'
@@ -88,7 +88,7 @@ export interface TakeCostLine {
 }
 
 type CostTake = Pick<Take, 'provider' | 'charged' | 'cost' | 'status' | 'remoteId' | 'error'> &
-  Partial<Pick<Take, 'startedAt' | 'submitUnknown' | 'imported' | 'foreignProvider' | 'foreignCharged' | 'foreignStatus' | 'simulated' | 'expectSimulated' | 'account' | 'tokens'>>
+  Partial<Pick<Take, 'startedAt' | 'submitUnknown' | 'imported' | 'foreignProvider' | 'foreignCharged' | 'foreignStatus' | 'simulated' | 'expectSimulated' | 'account' | 'tokens' | 'costInTokens'>>
 
 /** Take viewer "Chi phí" line: the amount and which credits paid it (take.provider / take.charged / remoteId). */
 export function takeCostLine(t: CostTake): TakeCostLine {
@@ -113,7 +113,8 @@ export function takeCostLine(t: CostTake): TakeCostLine {
       struck: false,
     }
   }
-  const est = formatCredits(t.cost, kind)
+  // an older build's SANO take: its `cost` is a SanoVids credit estimate, never shown as tokens (Take.costInTokens)
+  const est = formatCredits(sano && !t.costInTokens ? null : t.cost, kind)
   const amount = est === '—' || !w.approx ? est : `≈ ${est}`
   // SANO's simulator made a sample clip: never billed, whatever became of the job (same words as the Run dialog)
   if (t.simulated) return { kind, amount, note: 'giả lập — clip mẫu, không phát sinh phí', struck: true }

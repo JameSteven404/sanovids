@@ -623,7 +623,66 @@ describe("sano-gateway: SANO's 即梦 token prices, wallet and job tokens", () =
     expect(sanoPrice(models, s4k)).toBeNull()
     expect(parseBalance({ balance: wallet })).toEqual(wallet)
     expect(parseBalance({ balance: { tokens: 5, withheld: 0, vndPerMillion: 0 } })).toEqual({ tokens: 5, withheld: 0 })
-    for (const balance of [undefined, null, { tokens: -1, withheld: 0 }, { tokens: 5 }, { tokens: '5', withheld: 0 }]) expect(parseBalance({ balance })).toBeNull()
+    for (const balance of [undefined, null]) expect(parseBalance({ balance })).toBeNull() // no wallet
+    // there but unreadable: a wallet of unknown balance, never "no wallet"
+    for (const balance of [{ tokens: -1, withheld: 0 }, { tokens: 5 }, { tokens: 5, withheld: null }, { tokens: '5', withheld: 0 }, 'lots']) {
+      expect(parseBalance({ balance })).toBeUndefined()
+    }
+  })
+
+  it('a balance there but unreadable: unknown (a run is blocked), a price still required', async () => {
+    const { p } = provider({ mode: 'live', models: [jimeng], balance: { tokens: 5_000_000 } })
+    expect(await p.refreshLimits({ force: true })).toBe('read')
+    expect(p.balance()).toBeUndefined()
+    expect(p.settingsLimits().issues(s4k)).toHaveLength(1)
+  })
+
+  it('the wallet is unknown while it is read again or after that read failed; a 200 replay reads it again', async () => {
+    let caps = async (): Promise<Response> => json(200, { mode: 'live', models: [jimeng], balance: wallet })
+    const fetch = vi.fn(async (url: string, _init: RequestInit): Promise<Response> =>
+      url.endsWith('/capabilities') ? caps() : json(200, { id: 'job_1', status: 'queued', mode: 'live' }),
+    )
+    const p = createSanoGatewayProvider({ fetch, token: async () => 'tok', available: () => true, getBlob: async () => null })
+    expect(await p.refreshLimits({ force: true })).toBe('read')
+    expect(p.balance()).toEqual(wallet)
+    let answer: ((r: Response) => void) | undefined
+    caps = () => new Promise((r) => (answer = r))
+    const again = p.refreshLimits({ force: true })
+    expect(p.balance()).toBeUndefined() // never the older balance while it is read again
+    await vi.waitFor(() => expect(answer).toBeDefined())
+    answer!(json(500, { error: 'down' }))
+    expect(await again).toBe('kept')
+    expect(p.balance()).toBeUndefined() // nor once that read failed
+    caps = async () => json(200, { mode: 'live', models: [jimeng], balance: wallet })
+    expect(await p.refreshLimits({ force: true })).toBe('read')
+    const reads = () => fetch.mock.calls.filter(([u]) => u.endsWith('/capabilities')).length
+    const before = reads()
+    // a 200 (an older job of this key) names no fresh withhold: the cached wallet may miss it — unknown, read again
+    expect(await p.submit(req({ ...s720, prompt: 'x', rawPrompt: 'x' }))).toEqual({ remoteId: 'job_1' })
+    expect(p.balance()).toBeUndefined()
+    await vi.waitFor(() => expect(reads()).toBe(before + 1))
+    await vi.waitFor(() => expect(p.balance()).toEqual(wallet))
+  })
+
+  it('"Chạy lại" of a maybe-billed take SANO never got (look-up 404): price and wallet read afresh, refused above it', async () => {
+    const NB = ' '
+    let balance = { tokens: 10_000_000, withheld: 0 }
+    const fetch = vi.fn(async (url: string, _init: RequestInit): Promise<Response> => {
+      if (url.endsWith('/capabilities')) return json(200, { mode: 'live', models: [jimeng], balance })
+      if (url.includes('idempotencyKey=')) return json(404, { error: 'not found' })
+      return json(202, { id: 'job_1', status: 'queued', mode: 'live', tokens: { withheld: 326500 } })
+    })
+    const p = createSanoGatewayProvider({ fetch, token: async () => 'tok', available: () => true, getBlob: async () => null })
+    expect(await p.refreshLimits({ force: true })).toBe('read')
+    balance = { tokens: 1_000_000, withheld: 900_000 } // spent elsewhere since that read
+    const take = req({ ...s720, prompt: 'x', rawPrompt: 'x' })
+    await expect(p.submit(take, { retryOfUnknown: true })).rejects.toMatchObject({
+      code: 'refused',
+      message: `Không đủ token 即梦: cần 326${NB}500 token, còn 100${NB}000 token — máy chủ chưa nhận lần gửi trước, không tạo job.`,
+    })
+    expect(fetch.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(0)
+    balance = { tokens: 1_000_000, withheld: 0 }
+    expect(await p.submit(take, { retryOfUnknown: true })).toEqual({ remoteId: 'job_1', tokens: { withheld: 326500 } })
   })
 
   it('live with a wallet: SANO prices only (no price = NaN, refused), the wallet, the tokens of a job', async () => {

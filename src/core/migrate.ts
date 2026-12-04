@@ -428,6 +428,8 @@ export function migrateTake(raw: unknown): Take {
   const tokens = tokenAmounts(t.tokens)
   if (tokens) out.tokens = tokens
   else delete out.tokens
+  if (t.costInTokens === true) out.costInTokens = true
+  else delete out.costInTokens
   if (typeof t.account === 'string' && t.account) out.account = t.account
   else delete out.account
   if (t.accountBindingPending === true) out.accountBindingPending = true

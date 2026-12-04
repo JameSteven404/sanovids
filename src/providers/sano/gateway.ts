@@ -33,8 +33,9 @@
 // Tokens (SANO's 即梦 API wallet, whole tokens): `balance` is there only when SANO's provider has a wallet; available =
 // tokens − withheld. With it (and not in the simulator) every model setting needs a price (sanoIssues requirePrice) and
 // the Run dialog / store/runs enqueue refuse a run above what is available — SANO's 402 is still the real gate.
-// Without it (simulator, Ark) nothing is checked here. Prices are SANO's only: no price = NaN ("—"), never SanoVids'
-// table. A job's `tokens` = { withheld?, charged? }: 'done' carries the final charged, 'failed' charged 0 (Take.tokens).
+// Without it (simulator, Ark) nothing is checked here; one that is there but unreadable blocks. Prices are SANO's
+// only: no price = NaN ("—"), never SanoVids' table. A job's `tokens` = { withheld?, charged? }: 'done' carries the
+// final charged, 'failed' charged 0 (Take.tokens).
 // The idempotency key is the take id: sending a take again (lost answer, "Chạy lại") never creates — or pays for — a
 // second job, so an uncertain submit is simply sent again with the same key (no ledger like canvasapp's).
 // `model` is SanoVids' ModelId ('seedance_2_5', 'minimax_h3'): SANO's /capabilities must list models under those ids.
@@ -42,7 +43,7 @@
 // Pure: fetch, the host's token and the media store are injected (tests use a fake server, no DOM here).
 import { MODELS } from '../../core/models'
 import type { ModelId, VideoSettings } from '../../core/types'
-import { tokenAmounts } from '../../lib/credits'
+import { formatCredits, tokenAmounts } from '../../lib/credits'
 import { accountKey } from '../canvasapp/adapter'
 import { capabilitiesFromModels } from '../capabilities'
 import {
@@ -141,7 +142,8 @@ export type SanoGatewayProvider = VideoProvider &
     mode(): SanoMode | null
     /**
      * SANO's 即梦 wallet from the last /capabilities read (withheld also counts jobs SANO took since): null = it has none
-     * (simulator, Ark: no balance check); undefined = not read yet.
+     * (simulator, Ark: no balance check); undefined = unknown (not read yet, being read again, the last read failed, or
+     * a balance SANO sent unreadable) — a run is blocked.
      */
     balance(): SanoBalance | null | undefined
     tokenState(): SanoTokenState
@@ -163,10 +165,14 @@ const pricesOf = (v: unknown): SanoPrice[] =>
     .filter((p) => p && typeof p.resolution === 'string' && typeof p.duration === 'number' && typeof p.refs === 'boolean' && amount(p.tokens))
     .map((p) => ({ resolution: p.resolution, duration: p.duration, refs: p.refs, tokens: p.tokens }))
 
-/** /capabilities' balance (a trust boundary): null when missing or malformed — SANO's provider has no wallet. */
-export function parseBalance(body: unknown): SanoBalance | null {
-  const b = (body as { balance?: unknown } | null)?.balance as Record<string, unknown> | undefined
-  if (!b || typeof b !== 'object' || !amount(b.tokens) || !amount(b.withheld)) return null
+/**
+ * /capabilities' balance (a trust boundary): null when missing — SANO's provider has no wallet; undefined when it is
+ * there but unreadable — a wallet of unknown balance (runs blocked, prices required), never "no wallet".
+ */
+export function parseBalance(body: unknown): SanoBalance | null | undefined {
+  const b = (body as { balance?: unknown } | null)?.balance as Record<string, unknown> | null | undefined
+  if (b === undefined || b === null) return null
+  if (typeof b !== 'object' || !amount(b.tokens) || !amount(b.withheld)) return undefined
   return { tokens: b.tokens, withheld: b.withheld, ...(amount(b.vndPerMillion) && b.vndPerMillion > 0 ? { vndPerMillion: b.vndPerMillion } : {}) }
 }
 
@@ -282,7 +288,7 @@ function uncertainError(why: string): ProviderError {
 export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayProvider {
   const now = deps.now ?? Date.now
   const accountOf = deps.accountOf ?? tokenAccount
-  let caps: { models: Map<string, SanoModel>; at: number; firm: SettingsLimits; stale: SettingsLimits; balance: SanoBalance | null } | null = null
+  let caps: { models: Map<string, SanoModel>; at: number; firm: SettingsLimits; stale: SettingsLimits; balance: SanoBalance | null | undefined } | null = null
   let reading: Promise<Map<string, SanoModel>> | null = null
   let lastAttempt: LimitsInfo['lastAttempt'] = null
   let mode: SanoMode | null = null
@@ -422,7 +428,7 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
         mode = modeOf(body)
         const balance = parseBalance(body)
         const at = now()
-        const requirePrice = !!balance && mode !== 'simulator'
+        const requirePrice = balance !== null && mode !== 'simulator'
         const issues = (s: VideoSettings, refs?: number) => sanoIssues(models, s, refs, requirePrice)
         const price = (s: VideoSettings, refs?: number) => sanoPrice(models, s, refs) ?? NaN
         caps = { models, at, firm: { source: 'server', firm: true, issues, price }, stale: { source: 'server', firm: false, issues, price }, balance }
@@ -459,6 +465,8 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
       sent.add(req.key)
       const state = STATES[String(b.status)]
       if (state) states.set(b.id, state)
+      // the take leaves store/runs' pending count: the cached wallet may not count its job yet — read again
+      if (caps?.balance) void readCaps().catch(() => undefined)
       return job(b.id, b)
     } catch (e) {
       throw e instanceof ProviderError ? e : later((e as Error)?.message || 'mất kết nối')
@@ -515,11 +523,26 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
         stopIfCancelled()
       }
       const refs = await refsOf(req)
-      const models = freshCaps() ?? (await readCaps())
+      // a "maybe billed" take SANO never got (look-up 404) is withheld for the first time now: price and wallet read afresh
+      const models = (!opts.retryOfUnknown && freshCaps()) || (await readCaps())
       // an expectSimulated take is refused by SANO unless it still runs its simulator (nothing billed): no price needed
-      const requirePrice = !!caps?.balance && mode !== 'simulator' && !req.expectSimulated
+      const requirePrice = caps?.balance !== null && mode !== 'simulator' && !req.expectSimulated
       const refused = sanoIssues(models, req, refs.length, requirePrice)[0]
       if (refused) throw new ProviderError('refused', refused.reason)
+      if (opts.retryOfUnknown && requirePrice) {
+        // "Chạy lại" skips the Run dialog: the same wallet check it makes (SANO's 402 is still the real gate)
+        const wallet = caps?.balance
+        const price = sanoPrice(models, req, refs.length) ?? NaN
+        const left = wallet ? wallet.tokens - wallet.withheld : NaN
+        if (!(price <= left)) {
+          throw new ProviderError(
+            'refused',
+            wallet
+              ? `Không đủ token 即梦: cần ${formatCredits(price, 'sano')}, còn ${formatCredits(Math.max(0, left), 'sano')} — máy chủ chưa nhận lần gửi trước, không tạo job.`
+              : 'Máy chủ SanoVids trả về số dư token 即梦 không đọc được — không tạo job.',
+          )
+        }
+      }
       // Only a confirmed recovery 404 reaches this point on an unknown retry; preserve the same idempotency key.
       const body = JSON.stringify({
         idempotencyKey: req.key,
@@ -552,8 +575,10 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
         const m = modeOf(b)
         const made = job(b.id, b)
         // 202 = withheld just now too: the cached wallet counts it at once (store/runs counts only takes not sent yet)
-        const withheld = res.status === 202 && caps?.balance ? (made.tokens?.withheld ?? 0) : 0
+        const withheld = res.status === 202 ? made.tokens?.withheld : undefined
         if (caps?.balance && withheld) caps.balance = { ...caps.balance, withheld: caps.balance.withheld + withheld }
+        // a 200 replay / a 202 naming no amount: the cached wallet may miss this job — read again (unknown meanwhile)
+        else if (caps?.balance && withheld === undefined) void readCaps().catch(() => undefined)
         if (res.status === 202 && ((m && m !== mode) || withheld)) {
           if (m) mode = m
           deps.onLimitsChange?.()
@@ -581,7 +606,8 @@ export function createSanoGatewayProvider(deps: SanoGatewayDeps): SanoGatewayPro
 
     mode: () => mode,
 
-    balance: () => (caps ? caps.balance : undefined),
+    // only from a read that ended well with none under way: never an older balance while it is re-read or failed
+    balance: () => (caps && !reading && lastAttempt?.result === 'read' ? caps.balance : undefined),
 
     tokenState,
 

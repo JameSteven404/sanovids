@@ -780,8 +780,8 @@ export const useRuns = create<RunsState>()((set, get) => ({
       }
     }
     // SANO's 即梦 wallet (not its simulator): never above what is available, takes not sent yet counted (the Run dialog
-    // says the same). NaN (no price, balance not read) never passes. SANO's 402 stays the real gate; a retried
-    // "maybe billed" take does not come here (same key, never withheld twice).
+    // says the same). NaN (no price, balance unknown) never passes. SANO's 402 stays the real gate; a retried
+    // "maybe billed" take does not come here: the gateway checks it once its look-up shows SANO never got it.
     const wallet = providerId === 'sano-gateway' ? sanoRunWallet() : null
     if (wallet !== null) {
       const left = wallet ? wallet.tokens - wallet.withheld - sanoPendingTokens(get().takes) : NaN
@@ -827,6 +827,7 @@ export const useRuns = create<RunsState>()((set, get) => ({
         ...(account ? { account } : {}),
         ...(providerId === 'sano-gateway' && provider.freshAccount ? { accountBindingPending: true as const } : {}),
         ...(expectSimulated ? { expectSimulated } : {}),
+        ...(providerId === 'sano-gateway' ? { costInTokens: true as const } : {}),
       }
     })
     const charge = chargeLocal ? cost : 0

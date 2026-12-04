@@ -592,10 +592,9 @@ describe('values of a newer build for a model this build knows (config marker)',
     const oldMix = migrateProject(project(2, { model: 'seedance_2_5', mode: 'i2v', duration: 10, resolution: '2k', ratio: '16:9' }))
     expect('foreignSettings' in oldMix.scenes[0]).toBe(false)
     expect(oldMix.scenes[0].settings).toMatchObject({ mode: 't2v', resolution: '480p' })
-    // 4k / 21:9 are offered by the 即梦 models now: values no model here ever offered
-    const EIGHTK = { ...FOURK, resolution: '8k', ratio: '32:9' }
-    const v2new = migrateProject(project(2, EIGHTK))
-    expect(v2new.scenes[0].foreignSettings).toEqual(EIGHTK)
+    // 4k / 21:9 of the 即梦 models (SANO only) do not count: still a newer build's Seedance values
+    const v2new = migrateProject(project(2, FOURK))
+    expect(v2new.scenes[0].foreignSettings).toEqual(FOURK)
     // the same mix in a newer schema: kept (a newer build may have added 2k to Seedance)
     expect(migrateProject(project(3, { model: 'seedance_2_5', mode: 't2v', duration: 10, resolution: '2k', ratio: '16:9' })).scenes[0].foreignSettings).toMatchObject({ resolution: '2k' })
   })
@@ -611,8 +610,8 @@ describe('values of a newer build for a model this build knows (config marker)',
       expect(migrateProject(JSON.parse(JSON.stringify(p)))).toEqual(p)
     }
     // one lost value that fits, one too big: the marker keeps the one it can, and stays as it is at the next load
-    const mixed = { ...huge, resolution: '8k' }
-    const kept = { model: 'seedance_2_5', mode: 't2v', duration: 5, resolution: '8k' }
+    const mixed = { ...huge, resolution: '4k' }
+    const kept = { model: 'seedance_2_5', mode: 't2v', duration: 5, resolution: '4k' }
     const m = migrateProject(project(2, mixed))
     expect(m.presets[0].foreignSettings).toEqual(kept)
     expect(m.scenes[0].foreignSettings).toEqual(kept)
@@ -667,5 +666,8 @@ describe("SANO's token amounts on a take (a file from elsewhere: a trust boundar
     expect(migrateTake({ ...t, tokens: { withheld: -5, charged: 'all', extra: 1 } })).not.toHaveProperty('tokens')
     expect(migrateTake({ ...t, tokens: { withheld: Number.POSITIVE_INFINITY, charged: 7 } }).tokens).toEqual({ charged: 7 })
     expect(migrateTake({ ...t, tokens: 'lots' })).not.toHaveProperty('tokens')
+    // the cost is SANO's token price (this build on) only with the marker: an older build's take has none
+    expect(migrateTake({ ...t, cost: 326500, costInTokens: true }).costInTokens).toBe(true)
+    expect(migrateTake({ ...t, costInTokens: 'yes' })).not.toHaveProperty('costInTokens')
   })
 })

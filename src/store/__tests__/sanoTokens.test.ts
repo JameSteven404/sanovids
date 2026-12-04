@@ -1,6 +1,7 @@
 // Inside the SANO app with SANO's 即梦 wallet: a run above what is available (minus takes queued here, not taken by SANO
-// yet) is refused before any take is made; SANO's simulator and a wallet-less SANO (Ark) are not checked; a retried
-// "maybe billed" take (same key, never withheld twice) is not checked either. Real stores, a fake SANO /capabilities.
+// yet) is refused before any take is made, and so is one while the balance is unknown; SANO's simulator and a
+// wallet-less SANO (Ark) are not checked; a retried "maybe billed" take is checked by the gateway, not here. Real
+// stores, a fake SANO /capabilities.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../lib/imageStore', () => ({
@@ -77,12 +78,29 @@ describe("SANO's 即梦 wallet gates a run", () => {
     useRuns.setState({ takes: [] })
     const res = useRuns.getState().enqueue(['s1'])
     expect(res).toMatchObject({ queued: 1, cost: 326500 })
-    expect(useRuns.getState().takes[0]).toMatchObject({ cost: 326500, provider: 'sano-gateway' })
+    expect(useRuns.getState().takes[0]).toMatchObject({ cost: 326500, provider: 'sano-gateway', costInTokens: true })
   })
 
   it('the balance not read yet: refused (never run blind)', async () => {
     expect(await sanoGatewayProvider().freshAccount!()).toBe(A) // signed in, /capabilities not read
     expect(useRuns.getState().enqueue(['s1'])).toMatchObject({ queued: 0, error: 'Chưa đọc được số dư token 即梦 — mở lại hộp Chạy để đọc.' })
+  })
+
+  it("the balance being read again (the Run dialog's read on open), that read failed, or unreadable: refused", async () => {
+    const unknown = { queued: 0, error: 'Chưa đọc được số dư token 即梦 — mở lại hộp Chạy để đọc.' }
+    // a SANO without a wallet (Ark) last time: it may have one now
+    await sanoAnswers({ mode: 'live', models: [{ ...model, prices: [] }] })
+    let answer: ((r: Response) => void) | undefined
+    vi.stubGlobal('fetch', () => new Promise<Response>((r) => (answer = r)))
+    const again = sanoGatewayProvider().refreshLimits({ force: true })
+    expect(useRuns.getState().enqueue(['s1'])).toMatchObject(unknown)
+    await vi.waitFor(() => expect(answer).toBeDefined())
+    answer!(new Response(JSON.stringify({ error: 'down' }), { status: 500 }))
+    expect(await again).toBe('kept')
+    expect(useRuns.getState().enqueue(['s1'])).toMatchObject(unknown)
+    await sanoAnswers({ mode: 'live', models: [model], balance: { tokens: 5_000_000 } })
+    expect(useRuns.getState().enqueue(['s1'])).toMatchObject(unknown)
+    expect(useRuns.getState().takes).toHaveLength(0)
   })
 
   it("SANO's simulator and a SANO without a wallet (Ark): not checked", async () => {
@@ -93,7 +111,7 @@ describe("SANO's 即梦 wallet gates a run", () => {
     expect(useRuns.getState().enqueue(['s1'])).toMatchObject({ queued: 1 })
   })
 
-  it('a retried "maybe billed" take goes again unchecked (same key: SANO never withholds twice)', async () => {
+  it('a retried "maybe billed" take is queued again here (the gateway checks it once its look-up shows SANO never got it)', async () => {
     await sanoAnswers({ mode: 'live', models: [model], balance: { tokens: 0, withheld: 0 } })
     const lost = queuedTake(326500, { id: 'tk1', status: 'failed', error: SANO_UNKNOWN_SUBMIT_ERROR, submitUnknown: true })
     useRuns.setState({ takes: [lost] })
