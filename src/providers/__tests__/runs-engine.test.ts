@@ -249,6 +249,23 @@ describe('runs engine with a provider', () => {
     expect(done.videoId).toMatch(/^video_/)
   })
 
+  it("keeps the tokens a provider's wallet withheld, then charged (SANO): from the submit, then every poll, a failure too", async () => {
+    // engine-only (provider-agnostic): only SANO sends tokens in the app
+    const f = fakeProvider('dev')
+    const submit = f.p.submit
+    f.p.submit = async (req) => ({ ...(await submit(req)), tokens: { withheld: 326500 } })
+    registerProvider(f.p)
+    useRuns.getState().enqueue(['s1', 's2'])
+    const [a, b] = useRuns.getState().takes.map((t) => t.id)
+    await vi.advanceTimersByTimeAsync(500) // both sent
+    expect([take(a).tokens, take(b).tokens]).toEqual([{ withheld: 326500 }, { withheld: 326500 }])
+    f.statuses.set('r_' + a, { remoteId: 'r_' + a, state: 'completed', progress: 100, tokens: { withheld: 326500, charged: 300000 } })
+    f.statuses.set('r_' + b, { remoteId: 'r_' + b, state: 'failed', error: 'boom', tokens: { charged: 0 } })
+    await vi.advanceTimersByTimeAsync(450)
+    expect(take(a)).toMatchObject({ status: 'completed', tokens: { withheld: 326500, charged: 300000 } })
+    expect(take(b)).toMatchObject({ status: 'failed', tokens: { withheld: 326500, charged: 0 } })
+  })
+
   it('an old demo take still runs, and a failure reported by the provider refunds its demo credits', async () => {
     const f = fakeProvider('mock')
     registerProvider(f.p)
@@ -1220,7 +1237,7 @@ describe('runs engine: "Huỷ" while a submit is on its way never loses "maybe b
         const key = String(body.idempotencyKey)
         const id = `${owner}_${key}`
         if (jobs.has(id)) return json(200, { id, status: jobs.get(id)!.status })
-        if (body.expectMode && body.expectMode !== opts.mode) return json(409, { error: 'Máy chủ SANO vừa đổi chế độ chạy — chưa tạo job, không tính phí.', mode: opts.mode })
+        if (body.expectMode && body.expectMode !== opts.mode) return json(409, { error: 'Máy chủ SanoVids vừa đổi chế độ chạy — chưa tạo job, không tính phí.', mode: opts.mode })
         jobs.set(id, { owner, key, status: 'queued' })
         return json(202, { id, status: 'queued' })
       }

@@ -8,6 +8,11 @@ import {
   formatCreditNumber,
   formatCredits,
   formatVnd,
+  isSimulatedCredit,
+  tokenAmounts,
+  tokenMillions,
+  tokenShare,
+  tokenVnd,
 } from '../credits'
 
 describe('formatCredits', () => {
@@ -49,6 +54,31 @@ describe('formatCreditNumber', () => {
   })
 })
 
+describe("SANO's 即梦 tokens (owner's rule: a space groups thousands, never '.')", () => {
+  const NB = '\u00a0' // a no-break space
+  it('amount, compact form, share of the balance, đồng', () => {
+    expect(formatCredits(326500, 'sano')).toBe(`326${NB}500 token`)
+    expect(formatCredits(65300, 'sano')).not.toContain('.')
+    expect(formatCredits(12_345_678, 'sano', { short: true })).toBe(`12${NB}345${NB}678 tk`)
+    expect(formatCreditNumber(1234, 'canvasapp')).toBe('1.234') // other kinds keep '.'
+    expect(tokenMillions(326500)).toBe('≈ 0,33 triệu token')
+    expect(tokenMillions(12_000_000)).toBe('≈ 12 triệu token')
+    expect(tokenMillions(400)).toBe('< 0,01 triệu token')
+    expect(tokenShare(326500, 10_000_000)).toBe('3,3% số dư')
+    expect(tokenShare(1, 10_000_000)).toBe('< 0,1% số dư')
+    expect(tokenShare(326500, 0)).toBeNull()
+    expect(tokenVnd(326500, 100_000)).toBe('≈ 32.650đ')
+    expect(tokenVnd(326500, undefined)).toBeNull()
+  })
+
+  it('tokenAmounts keeps only finite amounts ≥ 0 (a trust boundary)', () => {
+    expect(tokenAmounts({ withheld: 500, charged: 0 })).toEqual({ withheld: 500, charged: 0 })
+    expect(tokenAmounts({ withheld: -1, charged: '5', other: 1 })).toBeUndefined()
+    expect(tokenAmounts({ withheld: Number.NaN, charged: 7 })).toEqual({ charged: 7 })
+    expect(tokenAmounts(null)).toBeUndefined()
+  })
+})
+
 describe('units and labels', () => {
   it('creditUnitLabel', () => {
     expect(creditUnitLabel('demo')).toBe('credit demo')
@@ -62,7 +92,9 @@ describe('units and labels', () => {
     expect(creditKindOf('mock')).toBe('demo')
     expect(creditKindOf('dev')).toBe('dev')
     expect(creditKindOf('canvasapp')).toBe('canvasapp')
-    expect(CREDIT_SOURCE_LABEL).toEqual({ demo: 'credit demo', dev: 'credit dev', canvasapp: 'credit canvasapp' })
+    expect(creditKindOf('sano-gateway')).toBe('sano')
+    expect(CREDIT_SOURCE_LABEL).toEqual({ demo: 'credit demo', dev: 'credit dev', canvasapp: 'credit canvasapp', sano: 'token 即梦' })
+    expect([isSimulatedCredit('demo'), isSimulatedCredit('dev'), isSimulatedCredit('canvasapp'), isSimulatedCredit('sano')]).toEqual([true, true, false, false])
     expect(formatVnd(1234)).toBe('1.234.000đ')
     expect(formatVnd(0.5)).toBe('500đ')
     expect(formatVnd(null)).toBe('—')

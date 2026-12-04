@@ -53,6 +53,18 @@ export const MODELS: Record<ModelId, ModelSpec> = {
     },
     color: '#7c9cff',
   },
+  // 即梦 (Jimeng) = Seedance sold in mainland China: only through SANO's gateway, which prices them in tokens
+  // (/capabilities prices) — no SanoVids table (pricing {}). Text → Video only: they send no reference images.
+  jimeng_2_5: jimeng('jimeng_2_5', 'Seedance 2.5 (即梦)', '即梦 2.5', ['480p', '720p', '1080p', '4k'], [5, 10, 15, 30], 30),
+  jimeng_2_5_flash: jimeng('jimeng_2_5_flash', 'Seedance 2.5 Flash (即梦)', '即梦 2.5F', ['480p', '720p'], [5, 10, 15, 30], 10),
+  jimeng_2_0: jimeng('jimeng_2_0', 'Seedance 2.0 (即梦)', '即梦 2.0', ['480p', '720p', '1080p', '4k'], [5, 10, 15], 9),
+  jimeng_2_0_fast: jimeng('jimeng_2_0_fast', 'Seedance 2.0 Fast (即梦)', '即梦 2.0F', ['480p', '720p'], [5, 10, 15], 9),
+  jimeng_2_0_mini: jimeng('jimeng_2_0_mini', 'Seedance 2.0 Mini (即梦)', '即梦 2.0M', ['480p', '720p'], [5, 10, 15], 9),
+}
+
+function jimeng(id: ModelId, name: string, short: string, resolutions: string[], durations: number[], maxRefImages: number): ModelSpec {
+  const ratios = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
+  return { id, name, short, modes: ['t2v'], durations, resolutions, ratios, maxRefImages, promptLimit: () => 20000, pricing: {}, color: '#3fb6a8' }
 }
 
 /**
@@ -112,5 +124,6 @@ export function settingsLabel(s: VideoSettings): string {
 
 /** Whether this mode sends reference images. */
 export function usesRefs(s: VideoSettings): boolean {
-  return s.model === 'seedance_2_5' || s.mode === 'i2v'
+  // Every 即梦 model is Seedance too: its Text → Video sends the scene's reference images (SANO hands them to 即梦).
+  return s.model === 'seedance_2_5' || s.model.startsWith('jimeng_') || s.mode === 'i2v'
 }

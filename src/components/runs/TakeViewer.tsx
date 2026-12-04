@@ -570,7 +570,7 @@ function Stage({
   // Where to check an uncertain charge: the SANO app, the real site, or the dev panel for the simulation.
   const checkWhere =
     provider === 'sano-gateway'
-      ? 'kiểm tra lịch sử job trong app SANO'
+      ? 'kiểm tra lịch sử job trên web SanoVids'
       : provider !== 'dev'
         ? 'kiểm tra trên canvasapp.io.vn'
         : devOpen ? 'kiểm tra trong Bảng phát triển' : 'mở khoá chế độ Phát triển để kiểm tra'

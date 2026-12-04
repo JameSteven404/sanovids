@@ -17,11 +17,12 @@ export const jobRefCount = (scene: Pick<Scene, 'settings' | 'firstFrame' | 'last
 
 /**
  * Credits a new take of `s` costs: the gateway's own price from its last read (canvasapp's pricing table, even when
- * that read is older or a guess — it is canvasapp's newest known price), else SanoVids' table. Every cost shown before a
- * run (cards, inspector, presets, menus, the run dialog) and the cost a take keeps come from here.
+ * that read is older or a guess — it is canvasapp's newest known price), else SanoVids' table. SANO prices in tokens
+ * and has no fallback: NaN ("—") when it gave no price. `refs`: the pictures the job sends, when known. Every cost
+ * shown before a run (cards, inspector, presets, menus, the run dialog) and the cost a take keeps come from here.
  */
-export function takeCost(limits: SettingsLimits, s: VideoSettings): number {
-  return limits.price?.(s) ?? costOf(s)
+export function takeCost(limits: SettingsLimits, s: VideoSettings, refs?: number): number {
+  return limits.price?.(s, refs) ?? costOf(s)
 }
 
 /** A refusal text as a short reason (the run gate's reasons carry no final period). */
@@ -58,7 +59,7 @@ export function settingsRunWarning(limits: SettingsLimits, s: VideoSettings, id:
  * its credits ("credit dev" in development mode, CLAUDE.md).
  */
 export function limitsSite(id: ProviderId): { short: string; full: string; credit: string } {
-  if (id === 'sano-gateway') return { short: 'SANO', full: 'máy chủ SANO', credit: 'credit' }
+  if (id === 'sano-gateway') return { short: 'SanoVids', full: 'máy chủ SanoVids', credit: 'token' }
   return id === 'dev'
     ? { short: 'canvasapp giả lập', full: 'canvasapp giả lập (chế độ Phát triển)', credit: 'credit dev' }
     : { short: 'canvasapp', full: 'canvasapp.io.vn', credit: 'credit' }

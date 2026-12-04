@@ -77,13 +77,22 @@ export function useSettingsRunBlock(settings: VideoSettings | undefined, refs?: 
 
 /**
  * Credits a new take of these settings costs on the provider new takes use (providers/limits takeCost: canvasapp's own
- * price once read, else SanoVids' table) — a number selected from the revision store: re-renders only when it changes.
+ * price once read, else SanoVids' table; SANO's token price) — a number selected from the revision store: re-renders
+ * only when it changes. `refs`: the pictures the job sends, when known (SANO prices jobs with references apart).
  */
-export function useTakeCost(settings: VideoSettings | undefined): number {
+export function useTakeCost(settings: VideoSettings | undefined, refs?: number): number {
   const provider = useActiveProvider()
   return useProviderLimits((s) => {
     void s.rev[provider]
-    return settings ? takeCost(providerLimits(provider), settings) : 0
+    return settings ? takeCost(providerLimits(provider), settings, refs) : 0
+  })
+}
+
+/** The pictures a scene's job sends (providers/limits jobRefCount), selected as a number; undefined without the scene. */
+export function useSceneJobRefs(sceneId: string): number | undefined {
+  return useProject((s) => {
+    const scene = sceneMapOf(s.project.scenes).get(sceneId)
+    return scene ? jobRefCount(scene, compiledOf(s.project.assets, scene)) : undefined
   })
 }
 
@@ -113,14 +122,14 @@ export function useSceneRunBlock(target: Scene | string | undefined): string | n
 
 // Credit amounts: lib/credits formatCredits / formatVnd and ./creditText (which wallet paid a take).
 
-const PROVIDER_SHORT: Record<ProviderId, string> = { mock: 'Demo cũ', dev: 'DEV', canvasapp: 'canvasapp', 'sano-gateway': 'SANO' }
+const PROVIDER_SHORT: Record<ProviderId, string> = { mock: 'Demo cũ', dev: 'DEV', canvasapp: 'canvasapp', 'sano-gateway': 'SanoVids' }
 
 const PROVIDER_TITLE: Record<ProviderId, string> = {
   mock: 'Demo cũ — video giả, trả bằng credit demo (không phải tiền thật)',
   dev: 'Phát triển (giả lập) — canvasapp giả lập trong máy, trả bằng credit dev (không phải tiền thật)',
   canvasapp: 'canvasapp.io.vn — video thật, trả bằng credit canvasapp của tài khoản bạn',
   // no cost words: a SANO take may come from its simulator (Take.simulated, the Run dialog says which)
-  'sano-gateway': 'Máy chủ SANO — tạo video qua app SANO',
+  'sano-gateway': 'Máy chủ SanoVids — tạo video qua web SanoVids',
 }
 
 /** Chip of a take made by a newer SanoVids build's provider (Take.foreignProvider) instead of "Demo cũ". */

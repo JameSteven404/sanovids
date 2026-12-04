@@ -7,7 +7,21 @@ import { applyDevAccessState, bareState } from '../devAccess'
 import { sanoGatewayAvailable } from '../sano'
 import { stubInsideSano } from './insideSano'
 import { accountKey } from '../canvasapp/adapter'
-import { createSanoGatewayProvider, DOWNLOAD_MS, REQUEST_MS, SANO_LOGIN_TEXT, SANO_NOW_LIVE, SANO_OTHER_ACCOUNT, SANO_UNAVAILABLE, TOKEN_RECHECK_MS, tokenAccount, type SanoGatewayDeps } from '../sano/gateway'
+import {
+  createSanoGatewayProvider,
+  DOWNLOAD_MS,
+  parseBalance,
+  parseCapabilities,
+  REQUEST_MS,
+  SANO_LOGIN_TEXT,
+  SANO_NOW_LIVE,
+  SANO_OTHER_ACCOUNT,
+  SANO_UNAVAILABLE,
+  sanoPrice,
+  TOKEN_RECHECK_MS,
+  tokenAccount,
+  type SanoGatewayDeps,
+} from '../sano/gateway'
 import { jwt } from './insideSano'
 import { isResultTooLarge, isSubmitUncertain, ProviderError, type JobRequest } from '../types'
 
@@ -60,7 +74,7 @@ function fakeSano() {
       const body = JSON.parse(String(init.body))
       const had = [...jobs.values()].find((j) => j.key === body.idempotencyKey)
       if (had) return json(200, { id: had.id, status: had.status, mode: had.mode })
-      if (body.expectMode && body.expectMode !== opts.mode) return json(409, { error: 'Máy chủ SANO vừa đổi chế độ chạy — chưa tạo job, không tính phí.', mode: opts.mode })
+      if (body.expectMode && body.expectMode !== opts.mode) return json(409, { error: 'Máy chủ SanoVids vừa đổi chế độ chạy — chưa tạo job, không tính phí.', mode: opts.mode })
       const job: Job = { id: `job_${jobs.size + 1}`, key: body.idempotencyKey, status: 'queued', mode: opts.mode }
       jobs.set(job.id, job)
       if (opts.dropNextAnswer) {
@@ -122,7 +136,7 @@ describe('sano-gateway provider', () => {
     s.jobs.get('job_1')!.status = 'done'
     expect(await p.poll(['job_1', 'job_gone'])).toEqual([
       { remoteId: 'job_1', state: 'completed' },
-      { remoteId: 'job_gone', state: 'failed', error: 'Máy chủ SANO không còn job này.' },
+      { remoteId: 'job_gone', state: 'failed', error: 'Máy chủ SanoVids không còn job này.' },
     ])
 
     const seen: { received: number; total: number | null }[] = []
@@ -568,5 +582,137 @@ describe('sano-gateway in the registry', () => {
     // no canvasapp account in SANO: the canvasapp gateway stands in (no bridge on the web)
     expect(activeGateway().id).toBe('canvasapp')
     expect(activeGateway().bridge()).toBeNull()
+  })
+})
+
+describe("sano-gateway: SANO's 即梦 token prices, wallet and job tokens", () => {
+  const jimeng = {
+    id: 'jimeng_2_5',
+    label: 'Seedance 2.5 (即梦)',
+    ratios: ['16:9'],
+    resolutions: ['720p', '4k'],
+    durations: [5],
+    maxRefs: 30,
+    prices: [
+      { resolution: '720p', duration: 5, refs: false, tokens: 326500 },
+      { resolution: '720p', duration: 5, refs: true, tokens: 400000 },
+      { resolution: '4k', duration: 5, refs: false, tokens: -1 }, // malformed: dropped
+      { bad: true },
+    ],
+  }
+  const wallet = { tokens: 10_000_000, withheld: 500_000, vndPerMillion: 100_000 }
+  const s720 = { model: 'jimeng_2_5', mode: 't2v', duration: 5, resolution: '720p', ratio: '16:9' } as const
+  const s4k = { ...s720, resolution: '4k' }
+  function server(body: Record<string, unknown>) {
+    return vi.fn(async (url: string, init: RequestInit): Promise<Response> => {
+      if (url.endsWith('/capabilities')) return json(200, body)
+      if (url === '/api/video/jobs' && init.method === 'POST') return json(202, { id: 'job_1', status: 'queued', mode: body.mode, tokens: { withheld: 326500 } })
+      return json(200, { id: 'job_1', status: 'done', mode: body.mode, tokens: { withheld: 326500, charged: 300000 } })
+    })
+  }
+  const provider = (body: Record<string, unknown>) => {
+    const fetch = server(body)
+    return { fetch, p: createSanoGatewayProvider({ fetch, token: async () => 'tok', available: () => true, getBlob: async () => null }) }
+  }
+
+  it('parses prices and the wallet (a trust boundary); the price with reference images apart', () => {
+    const models = parseCapabilities({ models: [jimeng] })
+    expect(models.get('jimeng_2_5')?.prices).toHaveLength(2)
+    expect(sanoPrice(models, s720)).toBe(326500)
+    expect(sanoPrice(models, s720, 2)).toBe(400000)
+    expect(sanoPrice(models, s4k)).toBeNull()
+    expect(parseBalance({ balance: wallet })).toEqual(wallet)
+    expect(parseBalance({ balance: { tokens: 5, withheld: 0, vndPerMillion: 0 } })).toEqual({ tokens: 5, withheld: 0 })
+    for (const balance of [undefined, null]) expect(parseBalance({ balance })).toBeNull() // no wallet
+    // there but unreadable: a wallet of unknown balance, never "no wallet"
+    for (const balance of [{ tokens: -1, withheld: 0 }, { tokens: 5 }, { tokens: 5, withheld: null }, { tokens: '5', withheld: 0 }, 'lots']) {
+      expect(parseBalance({ balance })).toBeUndefined()
+    }
+  })
+
+  it('a balance there but unreadable: unknown (a run is blocked), a price still required', async () => {
+    const { p } = provider({ mode: 'live', models: [jimeng], balance: { tokens: 5_000_000 } })
+    expect(await p.refreshLimits({ force: true })).toBe('read')
+    expect(p.balance()).toBeUndefined()
+    expect(p.settingsLimits().issues(s4k)).toHaveLength(1)
+  })
+
+  it('the wallet is unknown while it is read again or after that read failed; a 200 replay reads it again', async () => {
+    let caps = async (): Promise<Response> => json(200, { mode: 'live', models: [jimeng], balance: wallet })
+    const fetch = vi.fn(async (url: string, _init: RequestInit): Promise<Response> =>
+      url.endsWith('/capabilities') ? caps() : json(200, { id: 'job_1', status: 'queued', mode: 'live' }),
+    )
+    const p = createSanoGatewayProvider({ fetch, token: async () => 'tok', available: () => true, getBlob: async () => null })
+    expect(await p.refreshLimits({ force: true })).toBe('read')
+    expect(p.balance()).toEqual(wallet)
+    let answer: ((r: Response) => void) | undefined
+    caps = () => new Promise((r) => (answer = r))
+    const again = p.refreshLimits({ force: true })
+    expect(p.balance()).toBeUndefined() // never the older balance while it is read again
+    await vi.waitFor(() => expect(answer).toBeDefined())
+    answer!(json(500, { error: 'down' }))
+    expect(await again).toBe('kept')
+    expect(p.balance()).toBeUndefined() // nor once that read failed
+    caps = async () => json(200, { mode: 'live', models: [jimeng], balance: wallet })
+    expect(await p.refreshLimits({ force: true })).toBe('read')
+    const reads = () => fetch.mock.calls.filter(([u]) => u.endsWith('/capabilities')).length
+    const before = reads()
+    // a 200 (an older job of this key) names no fresh withhold: the cached wallet may miss it — unknown, read again
+    expect(await p.submit(req({ ...s720, prompt: 'x', rawPrompt: 'x' }))).toEqual({ remoteId: 'job_1' })
+    expect(p.balance()).toBeUndefined()
+    await vi.waitFor(() => expect(reads()).toBe(before + 1))
+    await vi.waitFor(() => expect(p.balance()).toEqual(wallet))
+  })
+
+  it('"Chạy lại" of a maybe-billed take SANO never got (look-up 404): price and wallet read afresh, refused above it', async () => {
+    const NB = ' '
+    let balance = { tokens: 10_000_000, withheld: 0 }
+    const fetch = vi.fn(async (url: string, _init: RequestInit): Promise<Response> => {
+      if (url.endsWith('/capabilities')) return json(200, { mode: 'live', models: [jimeng], balance })
+      if (url.includes('idempotencyKey=')) return json(404, { error: 'not found' })
+      return json(202, { id: 'job_1', status: 'queued', mode: 'live', tokens: { withheld: 326500 } })
+    })
+    const p = createSanoGatewayProvider({ fetch, token: async () => 'tok', available: () => true, getBlob: async () => null })
+    expect(await p.refreshLimits({ force: true })).toBe('read')
+    balance = { tokens: 1_000_000, withheld: 900_000 } // spent elsewhere since that read
+    const take = req({ ...s720, prompt: 'x', rawPrompt: 'x' })
+    await expect(p.submit(take, { retryOfUnknown: true })).rejects.toMatchObject({
+      code: 'refused',
+      message: `Không đủ token 即梦: cần 326${NB}500 token, còn 100${NB}000 token — máy chủ chưa nhận lần gửi trước, không tạo job.`,
+    })
+    expect(fetch.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(0)
+    balance = { tokens: 1_000_000, withheld: 0 }
+    expect(await p.submit(take, { retryOfUnknown: true })).toEqual({ remoteId: 'job_1', tokens: { withheld: 326500 } })
+  })
+
+  it('live with a wallet: SANO prices only (no price = NaN, refused), the wallet, the tokens of a job', async () => {
+    const { fetch, p } = provider({ mode: 'live', models: [jimeng], balance: wallet })
+    expect(p.settingsLimits()).toMatchObject({ source: 'none' })
+    expect(p.settingsLimits().price?.(s720)).toBeNaN() // never SanoVids' table before the read
+    expect(p.balance()).toBeUndefined()
+    expect(await p.refreshLimits({ force: true })).toBe('read')
+    const limits = p.settingsLimits()
+    expect(limits.price?.(s720)).toBe(326500)
+    expect(limits.price?.(s4k)).toBeNaN()
+    expect(limits.issues(s4k)).toEqual([{ field: 'duration', reason: 'Máy chủ SanoVids chưa có giá token cho Seedance 2.5 (即梦) 4k 5 giây.' }])
+    expect(limits.issues(s720)).toEqual([])
+    expect(p.balance()).toEqual(wallet)
+    // no price: refused before anything is sent
+    await expect(p.submit(req({ ...s4k, key: 'take_4k', prompt: 'x', rawPrompt: 'x' }))).rejects.toMatchObject({ code: 'refused' })
+    expect(fetch.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(0)
+    // a new job: its withheld tokens, counted in the cached wallet at once
+    expect(await p.submit(req({ ...s720, prompt: 'x', rawPrompt: 'x' }))).toEqual({ remoteId: 'job_1', tokens: { withheld: 326500 } })
+    expect(p.balance()).toEqual({ ...wallet, withheld: 826500 })
+    expect(await p.poll(['job_1'])).toEqual([{ remoteId: 'job_1', state: 'completed', tokens: { withheld: 326500, charged: 300000 } }])
+  })
+
+  it('no wallet (simulator, Ark): nothing checked, no price required', async () => {
+    for (const body of [{ mode: 'simulator', models: [jimeng], balance: wallet }, { mode: 'live', models: [jimeng] }]) {
+      const { p } = provider(body)
+      await p.refreshLimits({ force: true })
+      expect(p.settingsLimits().issues(s4k)).toEqual([])
+      expect(p.settingsLimits().price?.(s4k)).toBeNaN()
+      expect(p.balance()).toEqual(body.balance ?? null)
+    }
   })
 })

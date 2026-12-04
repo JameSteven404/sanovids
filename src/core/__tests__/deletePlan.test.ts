@@ -15,7 +15,7 @@ describe('checkTakeDelete', () => {
     { status: 'processing' as const, sent: true },
   ])('deleting a SANO take does not claim a fee for a simulator job or its future rerun: %j', (facts) => {
     const text = checkTakeDelete(['s'], [{ ...facts, id: 's', provider: 'sano-gateway' }]).question!
-    expect(text).toContain('app SANO')
+    expect(text).toContain('web SanoVids')
     expect(text).toContain('chi phí lượt chạy mới theo chế độ SANO xác nhận khi chạy')
     expect(text).not.toMatch(/đã trả|đã trừ|sẽ tính phí|sẽ trừ credit|canvasapp/)
   })
@@ -30,7 +30,7 @@ describe('checkTakeDelete', () => {
       { ...facts, id: 'c', provider: 'canvasapp' },
     ])
     expect(check.ids).toEqual(['s', 'c'])
-    expect(check.question).toContain('app SANO')
+    expect(check.question).toContain('web SanoVids')
     expect(check.question).toContain('canvasapp.io.vn')
     expect(check.question).not.toContain('Bảng phát triển')
     expect(check.question).not.toMatch(/2 video đã tạo xong trên canvasapp và đã trừ credit/)
@@ -41,7 +41,7 @@ describe('checkTakeDelete', () => {
       { id: 's', status: 'processing', videoReady: true, provider: 'sano-gateway' },
       { id: 'd', status: 'processing', videoReady: true, provider: 'dev' },
     ]).question!
-    expect(question).toContain('app SANO')
+    expect(question).toContain('web SanoVids')
     expect(question).toContain('Bảng phát triển')
     expect(question).not.toContain('canvasapp.io.vn')
   })

@@ -592,6 +592,7 @@ describe('values of a newer build for a model this build knows (config marker)',
     const oldMix = migrateProject(project(2, { model: 'seedance_2_5', mode: 'i2v', duration: 10, resolution: '2k', ratio: '16:9' }))
     expect('foreignSettings' in oldMix.scenes[0]).toBe(false)
     expect(oldMix.scenes[0].settings).toMatchObject({ mode: 't2v', resolution: '480p' })
+    // 4k / 21:9 of the 即梦 models (SANO only) do not count: still a newer build's Seedance values
     const v2new = migrateProject(project(2, FOURK))
     expect(v2new.scenes[0].foreignSettings).toEqual(FOURK)
     // the same mix in a newer schema: kept (a newer build may have added 2k to Seedance)
@@ -655,5 +656,18 @@ describe('imported takes ("Nhập job") in saved data', () => {
     expect(migrateTake({ ...base, imported: null })).not.toHaveProperty('imported')
     // the remote id and provider stay: the engine polls it again after a reload, never submits it
     expect(migrateTake({ ...base, imported })).toMatchObject({ provider: 'canvasapp', remoteId: 'proj1:job9', charged: false })
+  })
+})
+
+describe("SANO's token amounts on a take (a file from elsewhere: a trust boundary)", () => {
+  it('keeps finite amounts ≥ 0 only, drops the field otherwise', () => {
+    const t = { id: 't', sceneId: 's', number: 1, status: 'completed', provider: 'sano-gateway', remoteId: 'job_1' }
+    expect(migrateTake(JSON.parse(JSON.stringify({ ...t, tokens: { withheld: 326500, charged: 0 } }))).tokens).toEqual({ withheld: 326500, charged: 0 })
+    expect(migrateTake({ ...t, tokens: { withheld: -5, charged: 'all', extra: 1 } })).not.toHaveProperty('tokens')
+    expect(migrateTake({ ...t, tokens: { withheld: Number.POSITIVE_INFINITY, charged: 7 } }).tokens).toEqual({ charged: 7 })
+    expect(migrateTake({ ...t, tokens: 'lots' })).not.toHaveProperty('tokens')
+    // the cost is SANO's token price (this build on) only with the marker: an older build's take has none
+    expect(migrateTake({ ...t, cost: 326500, costInTokens: true }).costInTokens).toBe(true)
+    expect(migrateTake({ ...t, costInTokens: 'yes' })).not.toHaveProperty('costInTokens')
   })
 })

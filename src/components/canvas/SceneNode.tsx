@@ -331,7 +331,7 @@ function useRefSlots(assets: Asset[], refs: string[]) {
 // ---------------------------------------------------------------------------------------------
 /** Zoomed out (< 55%): code ≈ 18px on screen, the name in 2 lines, 2 prompt lines, pictures and ▶ (grey when blocked). */
 function SceneFar({ scene, status, progress, w }: { scene: Scene; status: TakeSummary['status']; progress: number; w: number }) {
-  const { assets, reason, red, spec } = useSceneRun(scene)
+  const { assets, compiled, reason, red, spec } = useSceneRun(scene)
   const slots = useRefSlots(assets, scene.refs)
   // the red label "Chữ đỏ" when text drawn red in the prompt blocks it (like the near node's Run label), else "Chưa chạy"
   const pill = status === 'processing' || !!reason
@@ -339,7 +339,7 @@ function SceneFar({ scene, status, progress, w }: { scene: Scene; status: TakeSu
   const creditKind = useCreditKind()
   const rf = useReactFlow()
   const tone = farTone(status, hasVideo, !!reason)
-  const cost = useTakeCost(scene.settings)
+  const cost = useTakeCost(scene.settings, jobRefCount(scene, compiled))
   // Bounded: 100+ far nodes are on screen at once, each must not lay out a whole 20,000-character paragraph.
   const lines = farExcerpt(scene.prompt, w)
   return (
@@ -430,7 +430,7 @@ function SceneFull({ scene, status, box, editing }: { scene: Scene; status: Take
   }, [assets, scene.firstFrame, scene.lastFrame])
 
   const code = sceneCode(scene.order)
-  const cost = useTakeCost(scene.settings)
+  const cost = useTakeCost(scene.settings, jobRefCount(scene, compiled))
   const off = nodeEditor === 'off'
   // The "Chữ đỏ chờ ảnh" strip (PlaceholderBar, variant 'node'): red placeholders or labels that do not fit their
   // picture — the groups core/placeholders makes, only looked for when the compile already found such a token.

@@ -5,7 +5,8 @@
 // the same-origin SANO page around the iframe, read there too so a reload inside the frame keeps it) is only the token
 // source (token(): null until the user signs in to SANO — the gateway then defers, see gateway.ts).
 import { getBlob } from '../../lib/imageStore'
-import { createSanoGatewayProvider, type SanoGatewayProvider } from './gateway'
+import { accountKey } from '../canvasapp/adapter'
+import { createSanoGatewayProvider, tokenAccount, type SanoGatewayProvider } from './gateway'
 
 export { SANO_LABEL, SANO_LOGIN_TEXT, SANO_LOGIN_WAIT, SANO_OTHER_ACCOUNT, SANO_OTHER_ACCOUNT_WAIT, SANO_UNAVAILABLE, type SanoGatewayProvider } from './gateway'
 
@@ -52,6 +53,11 @@ export function createBrowserSanoGateway(onLimitsChange?: () => void): SanoGatew
   return createSanoGatewayProvider({
     fetch: (url, init) => fetch(url, init),
     token: async () => (await hostGateway()?.token?.()) ?? null,
+    // SANO web sessions are opaque sano_ tokens: the host names the account (its user id) beside the token.
+    accountOf: (token) => {
+      const id = hostGateway()?.account?.()
+      return id ? accountKey(id) : tokenAccount(token)
+    },
     available: sanoGatewayAvailable,
     getBlob,
     onLimitsChange,

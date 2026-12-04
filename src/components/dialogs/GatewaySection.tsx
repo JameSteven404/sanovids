@@ -270,7 +270,7 @@ export function GatewaySection() {
       p === 'canvasapp'
         ? 'Take mới sẽ được tạo trên canvasapp.io.vn — trừ credit canvasapp (tiền thật).'
         : p === 'sano-gateway'
-          ? `Take mới sẽ gửi qua máy chủ SANO — ${sanoModeNote(sanoGatewayProvider().mode())}.`
+          ? `Take mới sẽ gửi qua máy chủ SanoVids — ${sanoModeNote(sanoGatewayProvider().mode())}.`
           : 'Take mới dùng chế độ Phát triển — canvasapp giả lập trong máy, trả bằng credit dev (không phải tiền thật).',
       { tone: p === 'dev' ? 'success' : 'warning' },
     )
@@ -295,7 +295,7 @@ export function GatewaySection() {
         </h3>
         {sano ? (
           <p>
-            Take mới gửi qua <b>máy chủ SANO</b> bằng tài khoản SANO đang đăng nhập trong app SANO — đăng nhập, model được mở và chi phí do SANO quản lý.
+            Take mới gửi qua <b>máy chủ SanoVids</b> bằng tài khoản SanoVids đang đăng nhập trên web SanoVids — đăng nhập, model được mở và chi phí do máy chủ quản lý.
           </p>
         ) : devOpen ? (
           <p>
@@ -326,8 +326,8 @@ export function GatewaySection() {
                   ? 'canvasapp giả lập, credit dev — không tốn tiền'
                   : p === 'sano-gateway'
                     ? inSano
-                      ? 'Máy chủ SANO — video thật'
-                      : 'Chỉ có trong app SANO'
+                      ? 'Máy chủ SanoVids — video thật'
+                      : 'Chỉ có trên web SanoVids'
                     : desktop
                       ? 'Video thật, trừ credit canvasapp'
                       : 'Chỉ có trong bản desktop',

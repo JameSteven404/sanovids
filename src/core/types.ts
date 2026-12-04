@@ -10,7 +10,7 @@
 // left in a prompt stays verbatim but blocks the run (core/compile retiredVideoTokens). Never reuse `videoRefs`,
 // `legacyVideoRefs`, `@video_N` or the `vref` wire kind with another meaning.
 
-export type ModelId = 'seedance_2_5' | 'minimax_h3'
+export type ModelId = 'seedance_2_5' | 'minimax_h3' | 'jimeng_2_5' | 'jimeng_2_5_flash' | 'jimeng_2_0' | 'jimeng_2_0_fast' | 'jimeng_2_0_mini'
 export type Mode = 't2v' | 'i2v' | 'transform'
 export type AssetKind = 'character' | 'location' | 'prop' | 'style'
 export type EdgeMode = 'hidden' | 'selected' | 'all'
@@ -220,6 +220,16 @@ export interface Take {
    * billed behind that promise (providers/sano SANO_NOW_LIVE).
    */
   expectSimulated?: boolean
+  /**
+   * SANO's 即梦 wallet for this job, in whole tokens (providers/sano): `withheld` once SANO took the job, `charged` once
+   * it ended (the final amount; 0 = nothing taken). Missing = SANO said nothing (no wallet: simulator, Ark).
+   */
+  tokens?: { withheld?: number; charged?: number }
+  /**
+   * `cost` is SANO's 即梦 token price (store/runs sets it on 'sano-gateway' takes since SANO priced in tokens). Missing
+   * on such a take: an older build saved a SanoVids credit estimate there — never shown as tokens.
+   */
+  costInTokens?: true
   /**
    * The provider account (VideoProvider.account: SANO's token sub as a key) its job was sent or looked up under: SANO
    * jobs are per account, so under another one the take waits (store/runs cannotRunHere), never failed or sent again.

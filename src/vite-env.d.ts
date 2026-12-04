@@ -13,7 +13,7 @@ interface Window {
   __SANOVIDS_PERF_TARGET__?: 'web' | 'exe'
   sanovidsPerf?: typeof import('./perf/runner').harness
   /** Set by the SANO app hosting the web build (providers/sano): the 'sano-gateway' provider's token source. */
-  __SANO_GATEWAY__?: { token?: () => Promise<string | null> | string | null }
+  __SANO_GATEWAY__?: { token?: () => Promise<string | null> | string | null; account?: () => string | null }
 }
 
 interface ImportMetaEnv {

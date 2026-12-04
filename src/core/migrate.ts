@@ -7,6 +7,7 @@ import { normalizeFolders } from './folders'
 import { newId, pickColor } from './ids'
 import { cleanForeignSettings, foreignId, lostConfigValues } from './foreignMark'
 import { isModelId, normalizeSettings } from './models'
+import { tokenAmounts } from '../lib/credits'
 import { normalizeAssetName, normalizePresetName } from './names'
 import type { Asset, AssetKind, ForeignSettings, ImportedField, JobStatus, Preset, Project, Scene, Take, TakeImport, TakeProvider, VideoSettings, XY } from './types'
 
@@ -423,6 +424,12 @@ export function migrateTake(raw: unknown): Take {
   else delete out.simulated
   if (t.expectSimulated === true) out.expectSimulated = true
   else delete out.expectSimulated
+  // SANO's token amounts: a file from elsewhere is a trust boundary (finite amounts ≥ 0 only)
+  const tokens = tokenAmounts(t.tokens)
+  if (tokens) out.tokens = tokens
+  else delete out.tokens
+  if (t.costInTokens === true) out.costInTokens = true
+  else delete out.costInTokens
   if (typeof t.account === 'string' && t.account) out.account = t.account
   else delete out.account
   if (t.accountBindingPending === true) out.accountBindingPending = true

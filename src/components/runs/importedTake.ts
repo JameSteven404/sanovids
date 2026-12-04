@@ -56,12 +56,18 @@ export function takeModeText(t: Pick<Take, 'settings' | 'imported'>): string {
   return shown(t, 'mode', label).replace(/^\?$/, 'chế độ ?')
 }
 
-/** The take's cost, or null when it is not known (an imported take whose resolution / duration canvasapp did not say). */
-export function takeCostKnown(t: Pick<Take, 'cost' | 'imported'> & Partial<Pick<Take, 'foreignProvider'>>): number | null {
+/**
+ * The take's cost, or null when it is not known (an imported take whose resolution / duration canvasapp did not say).
+ * SANO's tokens when its wallet said them: the final charge, else what it withholds.
+ */
+export function takeCostKnown(
+  t: Pick<Take, 'cost' | 'imported'> & Partial<Pick<Take, 'foreignProvider' | 'tokens' | 'provider' | 'costInTokens'>>,
+): number | null {
   // a newer build's provider: `cost` is in that build's units, none of ours
   if (t.foreignProvider) return null
   if (t.imported && (t.imported.unknown.includes('resolution') || t.imported.unknown.includes('duration'))) return null
-  return t.cost
+  // an older build's SANO take: its `cost` is a SanoVids credit estimate, not tokens (Take.costInTokens)
+  return t.tokens?.charged ?? t.tokens?.withheld ?? (t.provider === 'sano-gateway' && !t.costInTokens ? null : t.cost)
 }
 
 /** The cost of an imported take rests on a guess (inferred resolution / duration): shown "≈" in every mode. */

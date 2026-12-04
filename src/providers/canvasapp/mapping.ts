@@ -10,7 +10,7 @@
 // ("Invalid canvas payload"). See docs/canvasapp-api-notes.md.
 import { retiredTokenList, retiredVideoTokens } from '../../core/compile'
 import { imagePlaceholders } from '../../core/placeholders'
-import { isModelId, modeLabel } from '../../core/models'
+import { isModelId, modeLabel, MODELS } from '../../core/models'
 import type { Mode, ModelId, VideoSettings } from '../../core/types'
 import type { JobRequest, RemoteStatus, SettingsIssue } from '../types'
 import type { CanvasConnection, CanvasImageNode, CanvasJob, CanvasNode, CanvasPayload, CanvasVideoNode, VideoJobBody, VideoProfile } from './api'
@@ -37,7 +37,15 @@ export const VIDEO_NODE_H = 600
 export const MAX_BRIDGE_PROMPT_CHARS = 400_000
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
-const MODEL_PROFILE: Record<ModelId, string> = { seedance_2_5: 'seedance_2_5', minimax_h3: 'minimax_h3' }
+const MODEL_PROFILE: Record<ModelId, string> = {
+  seedance_2_5: 'seedance_2_5',
+  minimax_h3: 'minimax_h3',
+  jimeng_2_5: 'jimeng_2_5',
+  jimeng_2_5_flash: 'jimeng_2_5_flash',
+  jimeng_2_0: 'jimeng_2_0',
+  jimeng_2_0_fast: 'jimeng_2_0_fast',
+  jimeng_2_0_mini: 'jimeng_2_0_mini',
+}
 
 /** canvasapp's model_profile of a model; undefined for a model this build does not know (never sent). */
 export function modelProfileOf(model: ModelId): string {
@@ -220,6 +228,25 @@ export const PROFILE_FALLBACKS: Readonly<Record<ModelId, VideoProfile>> = {
     can_create: false,
     options: { modes: ['t2v', 'i2v', 'transform'], disabled_modes: ['transform'], durations: [5, 10, 15], resolutions: ['768p', '2k'], aspect_ratios: RATIOS },
   },
+  // canvasapp never had 即梦 (SANO's gateway only): locked here.
+  jimeng_2_5: sanoOnlyProfile('jimeng_2_5'),
+  jimeng_2_5_flash: sanoOnlyProfile('jimeng_2_5_flash'),
+  jimeng_2_0: sanoOnlyProfile('jimeng_2_0'),
+  jimeng_2_0_fast: sanoOnlyProfile('jimeng_2_0_fast'),
+  jimeng_2_0_mini: sanoOnlyProfile('jimeng_2_0_mini'),
+}
+
+/** A model only SANO's gateway runs, as canvasapp's locked fallback (hidden, never created here). */
+function sanoOnlyProfile(id: ModelId): VideoProfile {
+  const m = MODELS[id]
+  return {
+    model_profile: id,
+    display_name: m.name,
+    visible: false,
+    enabled: false,
+    can_create: false,
+    options: { modes: [...m.modes], disabled_modes: [], durations: [...m.durations], resolutions: [...m.resolutions], aspect_ratios: [...m.ratios] },
+  }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
